@@ -37,3 +37,19 @@ jobs:
         run: ruby tests/test_r4_scale_calibration.rb
       - name: R4 raw ImageRep buffer regression
         run: ruby tests/test_r4_raw_buffer.rb
+
+  package-r4-test:
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated R4 TEST RBZ
+        run: python tools/build_r4_test_rbz.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lta-r4-geometry-calibration-test-rbz
+          path: |
+            dist/*.rbz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30

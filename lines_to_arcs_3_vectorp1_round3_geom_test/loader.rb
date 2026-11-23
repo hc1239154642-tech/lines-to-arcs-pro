@@ -20,8 +20,8 @@ unless file_loaded?(__FILE__)
   UI.menu('Plugins').add_item(diagnose)
   tb.add_item(diagnose)
   trace_cmd = UI::Command.new('Trace Image Line Art → Curves') { LinesToArcs3::ImageTraceCommands.trace_image }
-  trace_cmd.tooltip = 'Trace raster centerlines; mathematical fits only, physical raster precision NOT certified'
-  trace_cmd.status_bar_text = 'Choose width, two-point or pixel-only calibration; raster accuracy not certified'
+  trace_cmd.tooltip = 'Trace raster centerlines; image-width, two-point and ISO A0-A5/custom paper calibration; validated raw ImageRep buffer fast path; physical raster precision still needs independent proof'
+  trace_cmd.status_bar_text = 'Choose image width, two points, ISO paper size or uncalibrated pixels; raster accuracy is not certified'
   trace_cmd.small_icon = File.join(__dir__, 'assets', 'image_trace_24.png')
   trace_cmd.large_icon = File.join(__dir__, 'assets', 'image_trace_32.png')
   UI.menu('Plugins').add_item(trace_cmd)

@@ -1,6 +1,6 @@
 # Lines To Arcs 3.0 · SketchUp 智能曲线重建
 
-**中文** · [English](README.en.md) · **LTA-011 P1 Round3 / TEST** · **SketchUp 2026 Windows 实机未验收**
+**中文** · [English](README.en.md) · **LTA-011 P1 / R4 TEST 分支** · **SketchUp 2026 Windows 实机未验收**
 
 > 将 SketchUp 分段线、图片线稿和 PDF/SVG/DXF 矢量路径，尽可能安全地转换为**原生圆弧、圆或可编辑曲线**；对未知尺度、错误拓扑和无法证明的几何保持拒绝，不靠忽略漏线提高成功率。
 
@@ -33,12 +33,22 @@
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
+### R4 当前开发状态（独立 TEST 分支）
+
+- **纸张标定**：A0–A5 横/竖版及自定义尺寸；X/Y 比例差超过 0.5% 明确拒绝，不做非等比拉伸。
+- **显式单位**：矢量输入可声明 mm/cm/m/in/ft/PDF pt/CSS px；单位换算不等于绘图比例认证，非 1:1 图纸仍须已知尺寸校准。
+- **无猜测默认值**：图像实际宽度、两点真实距离为空时必须输入；参考不确定度为空保留 UNKNOWN。
+- **大图读取优化**：Windows BGR(A)/macOS RGB(A) 使用经过 color_at_uv 抽样校验的 ImageRep#data 快速读取；不支持或方向不明确时回退原 API。
+- **未关闭项**：64,000,000 源像素及 450,000 前景像素安全上限仍在；当前没有宣称完成超大图缩采样。SketchUp 2026 Windows 实机尚未验收。
+
+R4 TEST RBZ 由 GitHub Actions 的 lta-r4-geometry-calibration-test-rbz artifact 生成，不覆盖 releases/ 中的 Round3 历史安装包。下载入口：[R4 分支 CI](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions?query=branch%3Ar4%2Fgeometry-calibration)。
+
 ## 🧭 三种输入模式
 
 | 输入 | 本地已实现的路径 | 输出和边界 |
 |---|---|---|
 | **SketchUp Edge** | 线链收集、拓扑、直线/圆/圆弧/Helix/B-Spline/Composite 的 Hybrid 拟合 | 圆弧/圆优先原生实体；空间曲线为可编辑 Edge/Curve；须宿主验收 |
-| **PNG/JPG/BMP** | 阈值、中心线骨架、链追踪、三种尺度标定 | 像素来源的真实物理精度未知；歧义交叉不自动连接 |
+| **PNG/JPG/BMP** | 阈值、中心线骨架、链追踪；图像宽度、两点距离、A0–A5/自定义纸张标定；raw ImageRep 快速读取 | 原始像素全量扫描；超过安全上限仍拒绝；物理精度需独立证明 |
 | **矢量 PDF/SVG/DXF** | **直接提取矢量路径，未先栅格化**；支持筛选、PDF 页码、多种曲线 | 复杂裁剪、非 WCS、退化/不可解释对象拒绝或报告；文字尚不支持可编辑导入 |
 
 ### 本轮 SVG/DXF 可见性修复（TEST，未完成宿主验收）
