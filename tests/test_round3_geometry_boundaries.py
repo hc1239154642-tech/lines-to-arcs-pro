@@ -38,6 +38,57 @@ class Round3Geometry(unittest.TestCase):
     def test_parent_and_child_opaque_is_supported(self):
         out=extract(svg('<g opacity="1"><line x1="1" y1="2" x2="50" y2="2" stroke="black" opacity="1"/></g>'))
         self.assertEqual(len(out['strokes']),1)
+    def test_svg_inline_style_wins_and_descendant_visibility_can_override(self):
+        cases=[
+            ('<line x1="0" y1="0" x2="10" y2="0" stroke="black" style="stroke:none"/>',0),
+            ('<line x1="0" y1="0" x2="10" y2="0" stroke="none" style="stroke:black"/>',1),
+            ('<g visibility="hidden"><line x1="0" y1="0" x2="10" y2="0" stroke="black" visibility="visible"/></g>',1),
+            ('<g visibility="hidden"><line x1="0" y1="0" x2="10" y2="0" stroke="black"/></g>',0),
+            ('<g display="none"><line x1="0" y1="0" x2="10" y2="0" stroke="black" visibility="visible"/></g>',0),
+            ('<g style="visibility:hidden"><line x1="0" y1="0" x2="10" y2="0" stroke="black" style="visibility:visible"/></g>',1),
+            ('<line x1="0" y1="0" x2="10" y2="0" stroke="black" style="visibility:hidden"/>',0),
+        ]
+        for node,expected in cases:
+            with self.subTest(node=node):
+                self.assertEqual(len(extract(svg(node))['strokes']),expected)
+
+    def test_dxf_hidden_entities_excluded_from_bounds_and_scale(self):
+        import ezdxf
+        with tempfile.TemporaryDirectory() as td:
+            f=Path(td)/'visible_only.dxf'
+            d=ezdxf.new('R2013');d.header['$INSUNITS']=4
+            m=d.modelspace()
+            m.add_line((0,0),(10,0))
+            baseline=None
+            d.saveas(f);baseline=v.dxf_extract(f)
+            self.assertEqual(len(baseline['strokes']),1)
+            d.layers.new('OFF')
+            d.layers.get('OFF').off()
+            m.add_line((1000,0),(1010,0),dxfattribs={'layer':'OFF'})
+            d.layers.new('FROZEN')
+            d.layers.get('FROZEN').freeze()
+            m.add_line((1500,0),(1510,0),dxfattribs={'layer':'FROZEN'})
+            m.add_line((2000,0),(2010,0),dxfattribs={'invisible':1})
+            d.saveas(f)
+            result=v.dxf_extract(f)
+            self.assertEqual(len(result['strokes']),1)
+            self.assertEqual(result['dxf_original_bounds'],baseline['dxf_original_bounds'])
+            self.assertEqual(result['suggested_page_width_mm'],baseline['suggested_page_width_mm'])
+            self.assertEqual(result['ignored_hidden_entities'],
+                             {'off_or_frozen_layer':2,'invisible_entity':1})
+
+    def test_svg_cubic_source_threshold_is_not_physical_accuracy_proof(self):
+        # The source-coordinate EPS threshold is not a millimetre claim.
+        # Actual SketchUp preview/build gates require separate end-to-end tests.
+        for scale,allowed in ((1e-9,False),(1.25e-9,False),(2e-9,True)):
+            node=f'<g transform="scale({scale} 1)"><path stroke="black" d="M0 0 C2 0 6 0 8 0"/></g>'
+            with self.subTest(scale=scale):
+                if allowed:
+                    self.assertEqual(len(extract(svg(node))['strokes']),1)
+                else:
+                    with self.assertRaisesRegex(ValueError,'collapsed'):
+                        extract(svg(node))
+
     def test_pdf_multi_page_analytic_center_matches_translated_endpoints(self):
         # Contract test of vector schema: pages move *all* geometric origins,
         # not only the endpoints. Current PyMuPDF usually returns cubics.
