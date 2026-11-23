@@ -1,0 +1,11 @@
+test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) ... ok
+test_arc_reflection_parameter_invariants (test_round3_geometry_boundaries.Round3Geometry.test_arc_reflection_parameter_invariants) ... ok
+test_cubic_with_equal_endpoints_but_nonzero_loop_is_not_deleted (test_round3_geometry_boundaries.Round3Geometry.test_cubic_with_equal_endpoints_but_nonzero_loop_is_not_deleted) ... ok
+test_nested_opacity_cannot_be_overridden_by_child (test_round3_geometry_boundaries.Round3Geometry.test_nested_opacity_cannot_be_overridden_by_child) ... ok
+test_parent_and_child_opaque_is_supported (test_round3_geometry_boundaries.Round3Geometry.test_parent_and_child_opaque_is_supported) ... ok
+test_stroke_width_zero_is_not_visible_geometry (test_round3_geometry_boundaries.Round3Geometry.test_stroke_width_zero_is_not_visible_geometry) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.015s
+
+OK

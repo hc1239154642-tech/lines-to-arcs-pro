@@ -1,0 +1,81 @@
+test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) ... 
+  test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) (transform='scale(0 1)') ... FAIL
+  test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) (transform='scale(1e-12 1)') ... FAIL
+  test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) (transform='matrix(0 0 0 1 0 0)') ... FAIL
+test_arc_reflection_parameter_invariants (test_round3_geometry_boundaries.Round3Geometry.test_arc_reflection_parameter_invariants) ... ok
+test_cubic_with_equal_endpoints_but_nonzero_loop_is_not_deleted (test_round3_geometry_boundaries.Round3Geometry.test_cubic_with_equal_endpoints_but_nonzero_loop_is_not_deleted) ... ok
+test_nested_opacity_cannot_be_overridden_by_child (test_round3_geometry_boundaries.Round3Geometry.test_nested_opacity_cannot_be_overridden_by_child) ... 
+  test_nested_opacity_cannot_be_overridden_by_child (test_round3_geometry_boundaries.Round3Geometry.test_nested_opacity_cannot_be_overridden_by_child) (group='opacity="0.2"', child='opacity="1"') ... FAIL
+  test_nested_opacity_cannot_be_overridden_by_child (test_round3_geometry_boundaries.Round3Geometry.test_nested_opacity_cannot_be_overridden_by_child) (group='style="opacity:0.5"', child='style="opacity:1"') ... FAIL
+test_parent_and_child_opaque_is_supported (test_round3_geometry_boundaries.Round3Geometry.test_parent_and_child_opaque_is_supported) ... ok
+test_stroke_width_zero_is_not_visible_geometry (test_round3_geometry_boundaries.Round3Geometry.test_stroke_width_zero_is_not_visible_geometry) ... 
+  test_stroke_width_zero_is_not_visible_geometry (test_round3_geometry_boundaries.Round3Geometry.test_stroke_width_zero_is_not_visible_geometry) (attr='stroke-width="0"') ... FAIL
+  test_stroke_width_zero_is_not_visible_geometry (test_round3_geometry_boundaries.Round3Geometry.test_stroke_width_zero_is_not_visible_geometry) (attr='style="stroke:black;stroke-width:0"') ... FAIL
+
+======================================================================
+FAIL: test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) (transform='scale(0 1)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 23, in test_affine_cubic_all_control_points_collapse
+    with self.assertRaisesRegex(ValueError,'collapsed|degenerate'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) (transform='scale(1e-12 1)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 23, in test_affine_cubic_all_control_points_collapse
+    with self.assertRaisesRegex(ValueError,'collapsed|degenerate'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_affine_cubic_all_control_points_collapse (test_round3_geometry_boundaries.Round3Geometry.test_affine_cubic_all_control_points_collapse) (transform='matrix(0 0 0 1 0 0)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 23, in test_affine_cubic_all_control_points_collapse
+    with self.assertRaisesRegex(ValueError,'collapsed|degenerate'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_nested_opacity_cannot_be_overridden_by_child (test_round3_geometry_boundaries.Round3Geometry.test_nested_opacity_cannot_be_overridden_by_child) (group='opacity="0.2"', child='opacity="1"')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 28, in test_nested_opacity_cannot_be_overridden_by_child
+    with self.assertRaisesRegex(ValueError,'translucent'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_nested_opacity_cannot_be_overridden_by_child (test_round3_geometry_boundaries.Round3Geometry.test_nested_opacity_cannot_be_overridden_by_child) (group='style="opacity:0.5"', child='style="opacity:1"')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 28, in test_nested_opacity_cannot_be_overridden_by_child
+    with self.assertRaisesRegex(ValueError,'translucent'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_stroke_width_zero_is_not_visible_geometry (test_round3_geometry_boundaries.Round3Geometry.test_stroke_width_zero_is_not_visible_geometry) (attr='stroke-width="0"')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 33, in test_stroke_width_zero_is_not_visible_geometry
+    with self.assertRaisesRegex(ValueError,'stroke.width|invisible'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_stroke_width_zero_is_not_visible_geometry (test_round3_geometry_boundaries.Round3Geometry.test_stroke_width_zero_is_not_visible_geometry) (attr='style="stroke:black;stroke-width:0"')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/LTA011_VectorP1_Round3_GeometryBoundary_TEST/tests/test_round3_geometry_boundaries.py", line 33, in test_stroke_width_zero_is_not_visible_geometry
+    with self.assertRaisesRegex(ValueError,'stroke.width|invisible'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.016s
+
+FAILED (failures=7)

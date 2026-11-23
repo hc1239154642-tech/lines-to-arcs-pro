@@ -1,0 +1,9 @@
+--- GateAlpha/lib/lines_to_arcs3.rb
++++ VectorP0/lib/lines_to_arcs3.rb
+@@ -6,5 +6,5 @@
+ require_relative 'lines_to_arcs3/hybrid_engine'
+ 
+ module LinesToArcs3
+-  VERSION = '3.0.0-beta.7-auditfix-gatealpha-test.2'.freeze unless const_defined?(:VERSION)
++  VERSION = '3.0.0-beta.7-lta011-vectorp0-test.1'.freeze unless const_defined?(:VERSION)
+ end

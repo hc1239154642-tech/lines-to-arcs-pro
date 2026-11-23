@@ -1,0 +1,11 @@
+$ ruby tests/test_vector_paths.rb
+Run options: --seed 8406
+
+# Running:
+
+..........
+
+Finished in 0.231684s, 43.1622 runs/s, 13199.0056 assertions/s.
+
+10 runs, 3058 assertions, 0 failures, 0 errors, 0 skips
+

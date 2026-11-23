@@ -1,0 +1,72 @@
+[
+  {
+    "script": "test_vector_loader.rb",
+    "exit_code": 0,
+    "summary": [
+      "1",
+      "8",
+      "0",
+      "0"
+    ]
+  },
+  {
+    "script": "test_vector_p1_command_mock.rb",
+    "exit_code": 0,
+    "summary": [
+      "4",
+      "17",
+      "0",
+      "0"
+    ]
+  },
+  {
+    "script": "test_vector_p1_mathematics.rb",
+    "exit_code": 0,
+    "summary": [
+      "4",
+      "30",
+      "0",
+      "0"
+    ]
+  },
+  {
+    "script": "test_vector_p1_preview_transaction.rb",
+    "exit_code": 0,
+    "summary": [
+      "12",
+      "46",
+      "0",
+      "0"
+    ]
+  },
+  {
+    "script": "test_vector_paths.rb",
+    "exit_code": 0,
+    "summary": [
+      "10",
+      "3058",
+      "0",
+      "0"
+    ]
+  },
+  {
+    "script": "test_vector_pdf_command_mock.rb",
+    "exit_code": 0,
+    "summary": [
+      "3",
+      "5",
+      "0",
+      "0"
+    ]
+  },
+  {
+    "script": "test_vector_pdf_transaction_mock.rb",
+    "exit_code": 0,
+    "summary": [
+      "7",
+      "26",
+      "0",
+      "0"
+    ]
+  }
+]

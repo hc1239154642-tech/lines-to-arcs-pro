@@ -1,0 +1,33 @@
+--- GateAlpha/loader.rb
++++ VectorP0/loader.rb
+@@ -3,13 +3,14 @@
+ require_relative 'lib/lines_to_arcs3'
+ require_relative 'integration/sketchup_tool'
+ require_relative 'integration/image_trace_command'
++require_relative 'integration/vector_pdf_command'
+ 
+ unless file_loaded?(__FILE__)
+   cmd = UI::Command.new('Preview & Convert') { LinesToArcs3::Commands.preview_selection }
+-  cmd.tooltip = 'Lines To Arcs 3.0 Gate+Alpha TEST — Preview and Convert'
++  cmd.tooltip = 'Lines To Arcs 3.0 Vector PDF P0 TEST — Preview and Convert'
+   cmd.status_bar_text = 'Strict 0.10 mm certified line, arc, helix and B-Spline fits'
+   UI.menu('Plugins').add_item(cmd)
+-  tb = UI::Toolbar.new('Lines To Arcs 3 Gate+Alpha TEST')
++  tb = UI::Toolbar.new('Lines To Arcs 3 Vector PDF P0 TEST')
+   tb.add_item(cmd)
+   diagnose = UI::Command.new('Diagnose Selection (read-only)') { LinesToArcs3::Commands.diagnose_selection }
+   diagnose.tooltip = 'Identify rejected chains and minimize isolated spike failures without changing geometry'
+@@ -23,6 +24,13 @@
+   trace_cmd.large_icon = File.join(__dir__, 'assets', 'image_trace_32.png')
+   UI.menu('Plugins').add_item(trace_cmd)
+   tb.add_item(trace_cmd)
++  pdf_cmd = UI::Command.new('Import Vector PDF → Curves [P0 TEST]') { LinesToArcs3::VectorPDFCommands.import_pdf }
++  pdf_cmd.tooltip = 'Direct PDF stroke path import; requires Python 3 + PyMuPDF, no rasterization'
++  pdf_cmd.status_bar_text = 'Stroked PDF vectors to SketchUp in separate group; mathematical fit only, physical scale requires calibration'
++  pdf_cmd.small_icon = File.join(__dir__, 'assets', 'vector_pdf_24.png')
++  pdf_cmd.large_icon = File.join(__dir__, 'assets', 'vector_pdf_32.png')
++  UI.menu('Plugins').add_item(pdf_cmd)
++  tb.add_item(pdf_cmd)
+   tb.restore
+   file_loaded(__FILE__)
+ end

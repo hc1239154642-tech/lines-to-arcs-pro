@@ -1,0 +1,7 @@
+ADDED assets/vector_pdf_24.png
+ADDED assets/vector_pdf_32.png
+ADDED integration/vector_pdf_command.rb
+CHANGED lib/lines_to_arcs3.rb
+ADDED lib/lines_to_arcs3/vector_paths.rb
+CHANGED loader.rb
+ADDED tools/pdf_vector_extract.py

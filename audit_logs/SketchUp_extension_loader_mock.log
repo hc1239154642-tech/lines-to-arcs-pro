@@ -1,0 +1,11 @@
+$ ruby tests/test_vector_loader.rb
+Run options: --seed 53459
+
+# Running:
+
+.
+
+Finished in 0.024846s, 40.2478 runs/s, 321.9824 assertions/s.
+
+1 runs, 8 assertions, 0 failures, 0 errors, 0 skips
+

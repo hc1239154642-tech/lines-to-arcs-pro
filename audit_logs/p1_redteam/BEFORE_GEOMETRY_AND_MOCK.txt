@@ -1,0 +1,47 @@
+scale(-1 1) endpoint_err= 26.220252682357394 start/sweep= 2.312155717440042 -2.1033041744721905
+scale(1 -1) endpoint_err= 26.220252682357394 start/sweep= 2.312155717440042 -2.1033041744721905
+scale(-1 -1) endpoint_err= 7.105427357601002e-15 start/sweep= -2.312155717440042 2.1033041744721905
+rotate(30) endpoint_err= 7.944109290391274e-15 start/sweep= -2.312155717440042 2.1033041744721905
+rotate(50) scale(-1 1) endpoint_err= 26.220252682357394 start/sweep= 2.312155717440042 -2.1033041744721905
+rotate(90) scale(-1 -1) endpoint_err= 1.4210854715202004e-14 start/sweep= -2.312155717440042 2.1033041744721905
+Run options: --seed 62058
+
+# Running:
+
+E.EEE.......
+
+Finished in 5.443382s, 2.2045 runs/s, 5.3276 assertions/s.
+
+  1) Error:
+VectorP1PreviewTransactionTest#test_select_and_explicit_omit_creates_one_path_with_audit_metadata:
+NoMethodError: undefined method `status_text=' for module Sketchup
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:128:in `refresh_status'
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:159:in `onKeyDown'
+    tests/test_vector_p1_preview_transaction.rb:24:in `key'
+    tests/test_vector_p1_preview_transaction.rb:27:in `test_select_and_explicit_omit_creates_one_path_with_audit_metadata'
+
+  2) Error:
+VectorP1PreviewTransactionTest#test_user_cancel_after_manual_change_keeps_original_model:
+NoMethodError: undefined method `status_text=' for module Sketchup
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:128:in `refresh_status'
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:159:in `onKeyDown'
+    tests/test_vector_p1_preview_transaction.rb:24:in `key'
+    tests/test_vector_p1_preview_transaction.rb:49:in `test_user_cancel_after_manual_change_keeps_original_model'
+
+  3) Error:
+VectorP1PreviewTransactionTest#test_forced_fallback_cannot_turn_plain_curve_into_arc:
+NoMethodError: undefined method `status_text=' for module Sketchup
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:128:in `refresh_status'
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:159:in `onKeyDown'
+    tests/test_vector_p1_preview_transaction.rb:24:in `key'
+    tests/test_vector_p1_preview_transaction.rb:61:in `test_forced_fallback_cannot_turn_plain_curve_into_arc'
+
+  4) Error:
+VectorP1PreviewTransactionTest#test_omit_all_refuses_before_start_operation:
+NoMethodError: undefined method `status_text=' for module Sketchup
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:128:in `refresh_status'
+    /mnt/data/LTA011_VectorImport_P1_WORK/LTA011_VectorPDF_P0_TEST/lines_to_arcs_3_vectorp1_test/integration/vector_p1_command.rb:159:in `onKeyDown'
+    tests/test_vector_p1_preview_transaction.rb:24:in `key'
+    tests/test_vector_p1_preview_transaction.rb:43:in `test_omit_all_refuses_before_start_operation'
+
+12 runs, 29 assertions, 0 failures, 4 errors, 0 skips

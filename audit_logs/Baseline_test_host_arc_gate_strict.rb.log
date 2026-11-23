@@ -1,0 +1,14 @@
+$ ruby /mnt/data/LTA011_VectorImport_P0_WORK/baseline_regression/Lines_To_Arcs_beta7_GateAlpha_TEST/tests/test_host_arc_gate_strict.rb
+Run options: --seed 15223
+
+# Running:
+
+.....[LTA HOST] PASS pure polyline: 16 Edges; no claim about native arc
+...[LTA HOST] PASS known ARC fixture: 1 stroke, 1 native ArcCurve, center/radius/endpoints/angle verified
+[LTA HOST] PASS known ARC fixture: 1 stroke, 1 native ArcCurve, center/radius/endpoints/angle verified
+....
+
+Finished in 0.002245s, 5345.3092 runs/s, 7127.0789 assertions/s.
+
+12 runs, 16 assertions, 0 failures, 0 errors, 0 skips
+

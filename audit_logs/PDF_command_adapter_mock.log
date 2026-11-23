@@ -1,0 +1,11 @@
+$ ruby tests/test_vector_pdf_command_mock.rb
+Run options: --seed 4268
+
+# Running:
+
+...
+
+Finished in 2.779701s, 1.0793 runs/s, 1.7988 assertions/s.
+
+3 runs, 5 assertions, 0 failures, 0 errors, 0 skips
+

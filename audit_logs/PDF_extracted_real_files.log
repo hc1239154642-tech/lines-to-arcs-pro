@@ -1,0 +1,13 @@
+$ /opt/pyvenv/bin/python -m unittest discover -s tests -p test_pdf_extractor.py -v
+
+test_dashes_rejected_before_partial_output (test_pdf_extractor.PDFExtractionTests.test_dashes_rejected_before_partial_output) ... ok
+test_fill_only_pdf_explicitly_rejected (test_pdf_extractor.PDFExtractionTests.test_fill_only_pdf_explicitly_rejected) ... ok
+test_known_circle_and_line (test_pdf_extractor.PDFExtractionTests.test_known_circle_and_line) ... ok
+test_known_open_quarter_arc_as_single_cubic (test_pdf_extractor.PDFExtractionTests.test_known_open_quarter_arc_as_single_cubic) ... ok
+test_out_of_bounds_page_rejected (test_pdf_extractor.PDFExtractionTests.test_out_of_bounds_page_rejected) ... ok
+test_raster_pdf_explicitly_rejected (test_pdf_extractor.PDFExtractionTests.test_raster_pdf_explicitly_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 5.149s
+
+OK

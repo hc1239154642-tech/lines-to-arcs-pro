@@ -1,0 +1,10 @@
+test_192_mirror_rotate_ellipse_endpoints (test_round2_geometry.Round2.test_192_mirror_rotate_ellipse_endpoints) ... ok
+test_affine_collapse_fails_closed (test_round2_geometry.Round2.test_affine_collapse_fails_closed) ... ok
+test_clipping_mask_and_filter_fail_closed_10_cases (test_round2_geometry.Round2.test_clipping_mask_and_filter_fail_closed_10_cases) ... ok
+test_scale_binary_boundary_40_steps (test_round2_geometry.Round2.test_scale_binary_boundary_40_steps) ... ok
+test_svg_text_is_explicitly_rejected_until_text_mode (test_round2_geometry.Round2.test_svg_text_is_explicitly_rejected_until_text_mode) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.124s
+
+OK

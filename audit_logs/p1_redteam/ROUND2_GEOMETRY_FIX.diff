@@ -1,0 +1,44 @@
+--- P1_LogExport_TEST/vector_p1_extract.py
++++ Round2_GeometryFix_TEST/vector_p1_extract.py
+@@ -214,6 +214,17 @@
+         tag=node.tag.split('}')[-1]
+         if node.get('class') is not None:raise ValueError('SVG CSS class styling unsupported; convert to inline stroke styles')
+         if tag=='style' and (node.text or '').strip():raise ValueError('SVG stylesheet styling unsupported; convert to inline stroke styles')
++        # Clipping and masks alter what is actually visible. Ignoring them would
++        # import invisible geometry or extend lines beyond their displayed ends.
++        # Walk checks every node, including groups, before child shapes are read.
++        if any(node.get(k) not in (None,'none','') for k in ('clip-path','mask','filter')):
++            raise ValueError('SVG clipping/masking/filter requires manual review')
++        if node.get('style'):
++            for declaration in node.get('style').split(';'):
++                if ':' in declaration:
++                    prop,value=(v.strip().lower() for v in declaration.split(':',1))
++                    if prop in ('clip-path','mask','filter') and value not in ('none',''):
++                        raise ValueError('SVG CSS clipping/masking/filter requires manual review')
+         if tag in ('defs','clipPath','mask','marker','symbol','pattern','linearGradient','radialGradient','metadata','title','desc','style'):
+             return
+         if tag in ('image','text','use','foreignObject','filter','switch'):
+@@ -281,7 +292,7 @@
+                     norm1=math.hypot(a,b);norm2=math.hypot(c,d)
+                     if norm1<=EPS or abs(norm1-norm2)>1e-7 or abs(a*c+b*d)>1e-7:
+                         raise ValueError('non-uniform SVG ellipse transform requires geometry review')
+-                    result=seg.copy();result['center']=transform(matrix,seg['center'])
++                    result=seg.copy();result['center']=pt(transform(matrix,seg['center']))
+                     result['rx']=seg['rx']*norm1;result['ry']=seg['ry']*norm1
+                     # A reflection reverses the ellipse parameter direction.  The
+                     # transformed local x-axis fixes the output ellipse rotation;
+@@ -291,10 +302,12 @@
+                     result['rotation_rad']=math.atan2(b*ux+d*uy,a*ux+c*uy)
+                     if a*d-b*c<0:
+                         result['start_rad']=-seg['start_rad'];result['sweep_rad']=-seg['sweep_rad']
+-                    result['p']=[transform(matrix,p) for p in seg['p']]
++                    result['p']=[pt(transform(matrix,p)) for p in seg['p']]
+                     transformed.append(result)
+                 else:
+-                    result=dict(seg);result['p']=[transform(matrix,p) for p in seg['p']]
++                    result=dict(seg);result['p']=[pt(transform(matrix,p)) for p in seg['p']]
++                    if result['type']=='line' and dist(*result['p'])<=EPS:
++                        raise ValueError('SVG affine transform collapsed a visible line segment')
+                     transformed.append(result)
+             if not transformed:continue
+             # Shift SVG viewbox top-left to (0,0), preserving distances and orientation.

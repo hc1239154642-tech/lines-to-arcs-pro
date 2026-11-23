@@ -1,0 +1,82 @@
+--- P1-Round2/tools/vector_p1_extract.py
++++ P1-Round3/tools/vector_p1_extract.py
+@@ -208,7 +208,7 @@
+             default_mm=widthmm
+         except ValueError: raise
+     shapes=[];source_index=0;skipped=0
+-    def walk(node,matrix,inherited,layer,depth):
++    def walk(node,matrix,inherited,layer,depth,group_opacity=1.0):
+         nonlocal source_index,skipped
+         if depth>MAX_SVG_DEPTH:raise ValueError('SVG nesting limit exceeded')
+         tag=node.tag.split('}')[-1]
+@@ -230,19 +230,25 @@
+         if tag in ('image','text','use','foreignObject','filter','switch'):
+             raise ValueError(f'unsupported SVG drawable <{tag}> requires manual review')
+         style=inherited.copy()
++        # SVG `opacity` is composited at *each* element/group, not inherited
++        # like `stroke-opacity`. A child opacity=1 cannot undo parent opacity=.2.
++        style.pop('opacity',None)
+         if node.get('style'):
+             for item in node.get('style').split(';'):
+                 if ':' in item:
+                     k,v=item.split(':',1);style[k.strip()]=v.strip()
+-        for key in ('stroke','stroke-opacity','opacity','stroke-dasharray','display','visibility','fill'):
++        for key in ('stroke','stroke-opacity','opacity','stroke-width','stroke-dasharray','display','visibility','fill'):
+             if node.get(key) is not None:style[key]=node.get(key)
+         if style.get('display')=='none' or style.get('visibility')=='hidden':return
++        local_opacity=finite(style.get('opacity','1'),'SVG element opacity')
++        if not 0<=local_opacity<=1:raise ValueError('invalid SVG opacity')
++        combined_opacity=group_opacity*local_opacity
+         matrix=matrix_mul(matrix,svg_transform(node.get('transform','')))
+         if tag=='g' and (node.get('{http://www.inkscape.org/namespaces/inkscape}groupmode')=='layer' or node.get('data-layer')):
+             layer=node.get(INK_LABEL) or node.get('data-layer') or node.get('id') or layer
+         if tag=='svg' and node is not root:raise ValueError('nested SVG viewports not yet supported')
+         if tag in ('svg','g','a'):
+-            for child in node:walk(child,matrix,style,layer,depth+1)
++            for child in node:walk(child,matrix,style,layer,depth+1,combined_opacity)
+             return
+         parts=[]
+         if tag=='path':parts=parse_svg_path(node.get('d',''))
+@@ -278,8 +284,15 @@
+             return
+         if style.get('stroke-dasharray','none') not in ('none',''):
+             raise ValueError('dashed SVG strokes require review')
+-        opacity=finite(style.get('opacity','1'))*finite(style.get('stroke-opacity','1'))
+-        if opacity<.999:raise ValueError('translucent SVG stroke requires review')
++        stroke_opacity=finite(style.get('stroke-opacity','1'),'SVG stroke opacity')
++        if not 0<=stroke_opacity<=1:raise ValueError('invalid SVG stroke opacity')
++        if combined_opacity*stroke_opacity<.999:
++            raise ValueError('translucent SVG stroke requires review')
++        stroke_width=style.get('stroke-width','1')
++        width_match=re.fullmatch(r'\s*('+NUM+r')\s*(px|pt|mm|cm|in)?\s*',str(stroke_width))
++        if not width_match:raise ValueError('unsupported SVG stroke-width requires review')
++        if finite(width_match.group(1),'SVG stroke-width')<=0:
++            raise ValueError('invisible SVG stroke-width zero or negative')
+         color=svg_color(stroke)
+         if color is None:raise ValueError('invalid SVG stroke')
+         for subpath,segments in enumerate(parts):
+@@ -308,6 +321,12 @@
+                     result=dict(seg);result['p']=[pt(transform(matrix,p)) for p in seg['p']]
+                     if result['type']=='line' and dist(*result['p'])<=EPS:
+                         raise ValueError('SVG affine transform collapsed a visible line segment')
++                    if result['type']=='cubic':
++                        # A cubic may form a real closed loop with p0 == p3.
++                        # Reject only if ALL four transformed controls collapse.
++                        span=max(dist(p,q) for p in result['p'] for q in result['p'])
++                        if span<=EPS:
++                            raise ValueError('SVG affine transform collapsed a visible cubic segment')
+                     transformed.append(result)
+             if not transformed:continue
+             # Shift SVG viewbox top-left to (0,0), preserving distances and orientation.
+@@ -461,6 +480,11 @@
+                 dx=order*(w+w*.05)
+                 for seg in shape['segments']:
+                     seg['p']=[[p[0]+dx,p[1]] for p in seg['p']]
++                    # Keep analytic origins co-transformed with endpoints.
++                    # Currently PDF shapes are chiefly lines/cubics, but the
++                    # common vector schema also permits analytic ellipse arcs.
++                    if 'center' in seg:
++                        seg['center']=[seg['center'][0]+dx,seg['center'][1]]
+                 shape.update({'page':page_num,'layer':str(drawing.get('layer') or 'default'),
+                               'color_hex':hexc,'source_kind':'pdf'})
+             strokes.extend(parsed)
