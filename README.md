@@ -10,6 +10,19 @@
 
 本项目的基本闭环：**确认输入 → 保留原件 → 识别拓扑 → 统一 Hybrid 拟合 → 全链路精度分级 → 预览 → 安全创建 → 真实实体回读**。
 
+## 🔎 GitHub 快速定位（源码 / 测试 / 安装包）
+
+| 要找的内容 | 仓库内准确位置 |
+|---|---|
+| SVG / DXF 可见性提取修复 | [vector_p1_extract.py](lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py) |
+| SVG / DXF 边界回归测试 | [test_round3_geometry_boundaries.py](tests/test_round3_geometry_boundaries.py) |
+| 真实文件提取回归 | [test_vector_p1_extract.py](tests/test_vector_p1_extract.py) |
+| 本轮缺陷根因与未关闭事项 | [VISIBILITY_EXTRACTION_REVIEW_ZH.md](docs/VISIBILITY_EXTRACTION_REVIEW_ZH.md) |
+| 当前已提交的安装包（旧版 TEST） | [releases/](releases/) |
+| GitHub 自动化测试 | [Actions](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions) |
+
+**版本对应提醒：** 修复源码已进入 `main` 并有 CI 通过记录；`releases/` 内现有 Round3 TEST RBZ 尚未针对本轮修复重新打包及回读核验。不能以旧安装包代替新源码的实机验收。
+
 ## 🚀 快速安装（Windows / SketchUp 2026）
 
 1. 在 [GitHub 仓库](https://github.com/hc1239154642-tech/lines-to-arcs-pro) 中下载 `releases/` 的 **Round3 TEST RBZ**。
