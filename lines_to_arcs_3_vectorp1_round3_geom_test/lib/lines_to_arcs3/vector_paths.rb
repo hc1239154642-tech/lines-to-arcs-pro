@@ -2,6 +2,7 @@
 # PDF vector path payload -> model point chains. Does not depend on SketchUp.
 require 'json'
 require_relative 'hybrid_engine'
+require_relative 'scale_calibration'
 
 module LinesToArcs3
   module VectorPaths
@@ -33,7 +34,7 @@ module LinesToArcs3
     # Explicit page physical width or a two-point distance; PDF page points are
     # arbitrary model units when no drawing-scale reference has been provided.
     def calibration(payload, mode:, page_width_mm: nil, point_a: nil, point_b: nil,
-                    reference_distance_mm: nil, uncertainty_mm: nil)
+                    reference_distance_mm: nil, uncertainty_mm: nil, source_unit: nil)
       w = finite_positive!(payload.fetch('page_width_pt'), 'page width')
       h = finite_positive!(payload.fetch('page_height_pt'), 'page height')
       uncertainty = uncertainty_mm.nil? || uncertainty_mm.to_s.strip.empty? ? nil : Float(uncertainty_mm)
@@ -53,6 +54,11 @@ module LinesToArcs3
         factor = mm/length_pt
         reference = {'point_a_pt'=>a, 'point_b_pt'=>b, 'known_distance_mm'=>mm, 'distance_pt'=>length_pt}
         physical = true
+      when :source_unit_mm
+        unit=ScaleCalibration.normalize_unit(source_unit)
+        factor=ScaleCalibration.unit_factor(unit)
+        physical=true
+        reference={'source_unit'=>unit,'mm_per_source_unit'=>factor,'user_declared'=>true}
       when :pdf_points_only
         factor = 1.0 # display: 1 PDF point -> 1 arbitrary output unit (one SU mm internally)
         physical = false
@@ -62,7 +68,10 @@ module LinesToArcs3
       end
       raise ArgumentError, 'scale factor out of supported range' unless factor.finite? && factor.between?(1e-9,1e6)
       {'mode'=>mode.to_s,'page_width_pt'=>w,'page_height_pt'=>h,
-       'mm_per_pt'=>factor,'physically_calibrated'=>physical,
+       'mm_per_pt'=>factor,'mm_per_source_unit'=>factor,'physically_calibrated'=>physical,
+       'drawing_scale_verified'=>[:page_width_mm,:two_point_mm].include?(mode.to_sym),
+       'scale_semantics'=>mode.to_sym == :source_unit_mm ? 'explicit_source_unit_1_to_1_assumption' : (physical ? 'user_reference_calibration' : 'uncalibrated_display'),
+       'source_unit'=>mode.to_sym == :source_unit_mm ? reference['source_unit'] : nil,
        'units'=>physical ? 'mm' : 'arbitrary_pdf_point',
        'scale_uncertainty_mm'=>uncertainty,'reference'=>reference}
     end

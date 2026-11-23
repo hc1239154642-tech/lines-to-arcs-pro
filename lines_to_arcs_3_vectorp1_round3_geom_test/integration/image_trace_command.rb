@@ -22,6 +22,14 @@ module LinesToArcs3
     MAX_CERTIFIED_FIT_POINTS = 2_500
     MAX_CHAINS = 200
     MAX_TOTAL_POINTS = 100_000
+    PAPER_FORMATS_MM = {
+      'A0 portrait'=>[841.0,1189.0], 'A0 landscape'=>[1189.0,841.0],
+      'A1 portrait'=>[594.0,841.0], 'A1 landscape'=>[841.0,594.0],
+      'A2 portrait'=>[420.0,594.0], 'A2 landscape'=>[594.0,420.0],
+      'A3 portrait'=>[297.0,420.0], 'A3 landscape'=>[420.0,297.0],
+      'A4 portrait'=>[210.0,297.0], 'A4 landscape'=>[297.0,210.0],
+      'A5 portrait'=>[148.0,210.0], 'A5 landscape'=>[210.0,148.0], 'Custom'=>nil
+    }.freeze
 
     def trace_image
       model = Sketchup.active_model
@@ -37,7 +45,7 @@ module LinesToArcs3
       image = Sketchup::ImageRep.new(image_path)
       mode_answer = UI.inputbox(['Calibration mode', 'Stroke polarity'],
                                 ['Image width (mm)', 'Dark strokes on light background'],
-                                ['Image width (mm)|Two points (mm)|Pixel only',
+                                ['Image width (mm)|Two points (mm)|Paper size (mm)|Pixel only',
                                  'Dark strokes on light background|Light strokes on dark background'],
                                 'Lines To Arcs — Scale and Trace Mode')
       return false unless mode_answer
@@ -49,14 +57,14 @@ module LinesToArcs3
                  end
       calibration = case mode
       when 'Image width (mm)'
-        values = UI.inputbox(['Real image width (mm)', 'Dark pixel threshold (1-254)',
-                              'Minimum stroke length (pixels)', 'Calibration uncertainty (mm, blank = unknown)'],
-                             [200.0, 170, 12, ''],
+        values = UI.inputbox(['Real image width represented by this image (mm)', 'Dark pixel threshold (1-254)',
+                              'Minimum stroke length (pixels)', 'Reference uncertainty (mm; blank = UNKNOWN)'],
+                             ['', 170, 12, ''],
                              'Image Trace — Width Calibration')
         return false unless values
         @trace_threshold = Integer(values[1])
         @trace_min_pixels = Integer(values[2])
-        ImageTrace.calibration_metadata(source_width: image.width, mode: :image_width_mm,
+        ImageTrace.calibration_metadata(source_width: image.width, source_height: image.height, mode: :image_width_mm,
                                         real_width_mm: Float(values[0]),
                                         uncertainty_mm: parse_optional_uncertainty(values[3]))
       when 'Two points (mm)'
@@ -64,7 +72,7 @@ module LinesToArcs3
                               'Point B Y (pixel)', 'Known distance (mm)',
                               'Dark pixel threshold (1-254)', 'Minimum stroke length (pixels)',
                               'Calibration uncertainty (mm, blank = unknown)'],
-                             [0.0, 0.0, [image.width-1,1].max.to_f, 0.0, 200.0, 170, 12, ''],
+                             [0.0, 0.0, [image.width-1,1].max.to_f, 0.0, '', 170, 12, ''],
                              'Image Trace — Two-Point Calibration')
         return false unless values
         @trace_threshold = Integer(values[5])
@@ -74,9 +82,30 @@ module LinesToArcs3
         unless [a,b].all? { |xy| xy[0].between?(0, image.width - 1) && xy[1].between?(0, image.height - 1) }
           raise ArgumentError, 'two-point calibration pixel coordinates must lie inside the image'
         end
-        ImageTrace.calibration_metadata(source_width: image.width, mode: :two_point_mm,
+        ImageTrace.calibration_metadata(source_width: image.width, source_height: image.height, mode: :two_point_mm,
                                         point_a: a, point_b: b, distance_mm: Float(values[4]),
                                         uncertainty_mm: parse_optional_uncertainty(values[7]))
+      when 'Paper size (mm)'
+        values = UI.inputbox(
+          ['Paper format', 'Custom paper width (mm; only Custom)', 'Custom paper height (mm; only Custom)',
+           'Dark pixel threshold (1-254)', 'Minimum stroke length (pixels)',
+           'Maximum paper-edge reference uncertainty (mm; blank = UNKNOWN)'],
+          ['Custom', '', '', 170, 12, ''],
+          [PAPER_FORMATS_MM.keys.join('|'), '', '', '', '', ''],
+          'Image Trace — Paper Size Calibration (isotropic; 0.5% aspect gate)'
+        )
+        return false unless values
+        format=values[0].to_s
+        raise ArgumentError,'unknown paper format' unless PAPER_FORMATS_MM.key?(format)
+        dimensions=PAPER_FORMATS_MM[format]
+        paper_width,paper_height=dimensions || [Float(values[1]),Float(values[2])]
+        @trace_threshold=Integer(values[3])
+        @trace_min_pixels=Integer(values[4])
+        ImageTrace.calibration_metadata(
+          source_width:image.width,source_height:image.height,mode: :paper_size_mm,
+          paper_width_mm:paper_width,paper_height_mm:paper_height,
+          uncertainty_mm:parse_optional_uncertainty(values[5])
+        )
       when 'Pixel only'
         values = UI.inputbox(['Dark pixel threshold (1-254)', 'Minimum stroke length (pixels)'],
                              [170, 12], 'Image Trace — Uncalibrated Pixel Units')
@@ -177,7 +206,7 @@ module LinesToArcs3
       # Unconnected output Groups protect crossing ambiguity from automatic
       # topological merges. Only fitting layer (not raster accuracy) is checked.
       tool = ImageTracePreviewTool.new(model, before_entities, path_context, image_path,
-                                       records, traced, calibration[:mode] == :image_width_mm ?
+                                       records, traced, [:image_width_mm, :paper_size_mm].include?(calibration[:mode]) ?
                                          pitch * image.width : nil,
                                        arc_count, fallback_count, rejected_count, warning, calibration)
       model.select_tool(tool)
@@ -316,6 +345,9 @@ module LinesToArcs3
         group.name = "LTA Image Trace: #{File.basename(@filepath)}"
         group.set_attribute('LinesToArcs3 ImageTrace', 'source_filename', File.basename(@filepath))
         group.set_attribute('LinesToArcs3 ImageTrace', 'image_width_mm', @physical_width_mm) if @physical_width_mm
+        group.set_attribute('LinesToArcs3 ImageTrace', 'reference_width_mm', @calibration[:reference_width_mm]) unless @calibration[:reference_width_mm].nil?
+        group.set_attribute('LinesToArcs3 ImageTrace', 'reference_height_mm', @calibration[:reference_height_mm]) unless @calibration[:reference_height_mm].nil?
+        group.set_attribute('LinesToArcs3 ImageTrace', 'paper_aspect_error_ratio', @calibration[:paper_aspect_error_ratio]) unless @calibration[:paper_aspect_error_ratio].nil?
         group.set_attribute('LinesToArcs3 ImageTrace', 'calibration_mode', @calibration[:mode].to_s)
         group.set_attribute('LinesToArcs3 ImageTrace', 'calibration_units', @calibration[:units].to_s)
         group.set_attribute('LinesToArcs3 ImageTrace', 'calibration_units_per_pixel', @calibration[:model_units_per_pixel]) if @calibration[:model_units_per_pixel]
@@ -329,6 +361,7 @@ module LinesToArcs3
         group.set_attribute('LinesToArcs3 ImageTrace', 'image_localization_certified', false)
         group.set_attribute('LinesToArcs3 ImageTrace', 'unrepresented_skeleton_edges', @trace_info[:unrepresented_skeleton_edges].to_i)
         group.set_attribute('LinesToArcs3 ImageTrace', 'pixel_width', @trace_info[:width])
+        group.set_attribute('LinesToArcs3 ImageTrace', 'pixel_height', @trace_info[:height])
         group.set_attribute('LinesToArcs3 ImageTrace', 'source_polarity', @trace_info[:polarity].to_s) if @trace_info[:polarity]
         group.set_attribute('LinesToArcs3 ImageTrace', 'sampling_stride', @trace_info[:pixel_stride])
         group.set_attribute('LinesToArcs3 ImageTrace', 'source_scan_pixels', @trace_info[:source_scan_pixels]) if @trace_info[:source_scan_pixels]

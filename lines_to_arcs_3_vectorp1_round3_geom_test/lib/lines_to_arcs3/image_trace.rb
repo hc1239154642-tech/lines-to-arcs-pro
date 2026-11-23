@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 # Image line-art centreline extraction. No SketchUp API dependency.
 # Topology-first policy: ambiguous branches are rejected, never guessed.
+require_relative 'scale_calibration'
 module LinesToArcs3
   module ImageTrace
     module_function
@@ -385,18 +386,26 @@ module LinesToArcs3
     end
 
     def calibration_metadata(source_width:, mode:, real_width_mm: nil, point_a: nil,
-                             point_b: nil, distance_mm: nil, uncertainty_mm: nil)
+                             point_b: nil, distance_mm: nil, uncertainty_mm: nil,
+                             source_height: nil, paper_width_mm: nil, paper_height_mm: nil,
+                             aspect_tolerance: ScaleCalibration::PAPER_ASPECT_TOLERANCE)
       raise ArgumentError, 'image width must be a positive integer' unless source_width.is_a?(Integer) && source_width > 0
+      if !source_height.nil? && (!source_height.is_a?(Integer) || source_height <= 0)
+        raise ArgumentError, 'image height must be a positive integer'
+      end
       mode = mode.to_sym
       reference_pixels = nil
       reference_width_mm = nil
+      reference_height_mm = nil
       reference_distance_mm = nil
       reference_point_a = nil
       reference_point_b = nil
+      paper_aspect_error_ratio = nil
+      scale_x_mm_per_pixel = nil
+      scale_y_mm_per_pixel = nil
       scale = case mode
               when :image_width_mm
-                v = Float(real_width_mm)
-                raise ArgumentError, 'image width must be positive finite' unless v.finite? && v > 0
+                v = ScaleCalibration.finite_positive!(real_width_mm, 'image width in mm')
                 reference_pixels = source_width.to_f
                 reference_width_mm = v
                 v / reference_pixels
@@ -405,32 +414,65 @@ module LinesToArcs3
                   raise ArgumentError, 'invalid calibration point' unless p.is_a?(Array) && p.length == 2 && p.all? { |v| v.is_a?(Numeric) && v.finite? }
                   p.map(&:to_f)
                 end
+                if source_height
+                  [a, b].each do |p|
+                    raise ArgumentError, 'calibration point lies outside the image' unless
+                      p[0].between?(0.0, source_width - 1.0) && p[1].between?(0.0, source_height - 1.0)
+                  end
+                else
+                  [a, b].each do |p|
+                    raise ArgumentError, 'calibration point lies outside the image width' unless p[0].between?(0.0, source_width - 1.0)
+                  end
+                end
                 px_dist = Math.hypot(b[0]-a[0], b[1]-a[1])
                 raise ArgumentError, 'two calibration points are identical' if px_dist <= 1.0e-12
-                real_dist = Float(distance_mm)
-                raise ArgumentError, 'invalid reference distance' unless real_dist.finite? && real_dist > 0
+                real_dist = ScaleCalibration.finite_positive!(distance_mm, 'known distance in mm')
                 reference_pixels = px_dist
                 reference_distance_mm = real_dist
                 reference_point_a = a
                 reference_point_b = b
                 real_dist / px_dist
+              when :paper_size_mm
+                raise ArgumentError, 'paper-size calibration requires source image height' unless source_height
+                paper = ScaleCalibration.paper_size(
+                  source_width: source_width, source_height: source_height,
+                  paper_width_mm: paper_width_mm, paper_height_mm: paper_height_mm,
+                  aspect_tolerance: aspect_tolerance
+                )
+                reference_pixels = [source_width, source_height].min.to_f
+                reference_width_mm = paper[:paper_width_mm]
+                reference_height_mm = paper[:paper_height_mm]
+                reference_distance_mm = [reference_width_mm, reference_height_mm].min
+                paper_aspect_error_ratio = paper[:aspect_error_ratio]
+                scale_x_mm_per_pixel = paper[:scale_x_mm_per_pixel]
+                scale_y_mm_per_pixel = paper[:scale_y_mm_per_pixel]
+                paper[:model_units_per_pixel]
               when :pixel_only
-                1.0  # one arbitrary display unit per pixel, NOT a real mm scale
+                1.0 # one arbitrary display unit per pixel, NOT a real mm scale
               else
                 raise ArgumentError, "unknown calibration mode: #{mode}"
               end
-      raise ArgumentError, 'invalid scale or image coordinates' unless scale.finite? && scale > 0
+      raise ArgumentError, 'invalid scale or image coordinates' unless scale.is_a?(Numeric) && scale.finite? && scale > 0
       raise ArgumentError, 'invalid uncertainty' unless uncertainty_mm.nil? || (uncertainty_mm.is_a?(Numeric) && uncertainty_mm.finite? && uncertainty_mm >= 0)
       raise ArgumentError, 'pixel-only calibration cannot declare mm uncertainty' if mode == :pixel_only && !uncertainty_mm.nil?
-      {mode: mode, model_units_per_pixel: scale, units: mode == :pixel_only ? :uncalibrated_pixel : :mm,
-       physically_calibrated: mode != :pixel_only,
-       uncertainty_mm: uncertainty_mm,
-       scale_uncertainty_mm_per_pixel: uncertainty_mm && uncertainty_mm / reference_pixels,
-       reference_pixel_distance: reference_pixels,
-       image_localization_certified: false,
-       reference_width_mm: reference_width_mm, reference_real_distance_mm: reference_distance_mm,
-       reference_point_a: reference_point_a, reference_point_b: reference_point_b,
-       source_width: source_width}
+      {
+        mode: mode, model_units_per_pixel: scale,
+        units: mode == :pixel_only ? :uncalibrated_pixel : :mm,
+        physically_calibrated: mode != :pixel_only,
+        uncertainty_mm: uncertainty_mm,
+        scale_uncertainty_mm_per_pixel: uncertainty_mm && reference_pixels ? uncertainty_mm / reference_pixels : nil,
+        reference_pixel_distance: reference_pixels,
+        image_localization_certified: false,
+        reference_width_mm: reference_width_mm,
+        reference_height_mm: reference_height_mm,
+        reference_real_distance_mm: reference_distance_mm,
+        reference_point_a: reference_point_a,
+        reference_point_b: reference_point_b,
+        paper_aspect_error_ratio: paper_aspect_error_ratio,
+        paper_scale_x_mm_per_pixel: scale_x_mm_per_pixel,
+        paper_scale_y_mm_per_pixel: scale_y_mm_per_pixel,
+        source_width: source_width, source_height: source_height
+      }
     end
 
     # Four distinct error layers. The physical error of a scanned drawing

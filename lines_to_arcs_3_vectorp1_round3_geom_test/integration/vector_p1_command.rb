@@ -43,7 +43,7 @@ module LinesToArcs3
 
     def prompt_calibration(data)
       mode_result=UI.inputbox(['Scale mode'],['Page width (mm)'],
-        ['Page width (mm)|Two known points (mm)|Source units only (UNVERIFIED)'],
+        ['Page width (mm)|Two known points (mm)|Declare source unit (explicit 1:1 assumption)|Source units only (UNVERIFIED)'],
         'LTA-011 P1 — Scale')
       return nil unless mode_result
       case mode_result[0]
@@ -61,6 +61,18 @@ module LinesToArcs3
         return nil unless values
         VectorPaths.calibration(data,mode: :two_point_mm,point_a:[values[0],values[1]],point_b:[values[2],values[3]],
           reference_distance_mm:values[4],uncertainty_mm:values[5])
+      when 'Declare source unit (explicit 1:1 assumption)'
+        unit_result=UI.inputbox(
+          ['One source coordinate unit equals','Reference uncertainty (mm; blank = UNKNOWN)'],
+          ['Select unit',''],
+          ['Select unit|mm|cm|m|inch|foot|PDF point|CSS pixel',''],
+          'LTA-011 — Explicit Source Unit (does NOT infer plot scale)'
+        )
+        return nil unless unit_result
+        unit={'mm'=>'mm','cm'=>'cm','m'=>'m','inch'=>'inch','foot'=>'foot',
+              'PDF point'=>'pdf_pt','CSS pixel'=>'css_px'}[unit_result[0].to_s]
+        VectorPaths.calibration(data,mode: :source_unit_mm,source_unit:unit,
+                                uncertainty_mm:unit_result[1])
       when 'Source units only (UNVERIFIED)'
         VectorPaths.calibration(data,mode: :pdf_points_only)
       else

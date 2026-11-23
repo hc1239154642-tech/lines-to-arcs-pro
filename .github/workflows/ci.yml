@@ -33,3 +33,5 @@ jobs:
           ruby -c lines_to_arcs_3_vectorp1_round3_geom_test.rb
       - name: Math regression (pure Ruby)
         run: ruby -I . tests/test_vector_p1_mathematics.rb
+      - name: R4 scale calibration and large-raster safety regression
+        run: ruby tests/test_r4_scale_calibration.rb
