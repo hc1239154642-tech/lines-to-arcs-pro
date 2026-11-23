@@ -20,14 +20,92 @@ module LinesToArcs3
     THIN_OFFSETS = [[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]].freeze
     OFFSETS = [[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]].freeze
 
+    # SketchUp::ImageRep#data exposes raw bytes. On Windows channels are BGR(A);
+    # on macOS they are RGB(A). We validate row orientation against color_at_uv
+    # before using this path. Any uncertainty falls back to the slower API path.
+    def raw_components(data, offset, bits_per_pixel, channel_order)
+      c0=data.getbyte(offset)
+      c1=data.getbyte(offset+1)
+      c2=data.getbyte(offset+2)
+      return nil unless c0 && c1 && c2
+      alpha=bits_per_pixel==32 ? data.getbyte(offset+3) : 255
+      return nil unless alpha
+      channel_order==:bgr ? [c2,c1,c0,alpha] : [c0,c1,c2,alpha]
+    end
+
+    def detect_raw_row_order(image_rep, data, width, height, row_stride, bits_per_pixel, channel_order)
+      samples=[
+        [0,0],[width-1,0],[0,height-1],[width-1,height-1],
+        [width/2,height/2],[width/3,height/4],[(width*2)/3,(height*3)/4],
+        [width/4,(height*3)/4],[(width*3)/4,height/4]
+      ].uniq
+      scores=[:top_down,:bottom_up].map do |orientation|
+        total=0
+        max_difference=0
+        samples.each do |x,y|
+          row=orientation==:top_down ? y : height-1-y
+          raw=raw_components(data,row*row_stride+x*(bits_per_pixel/8),bits_per_pixel,channel_order)
+          return nil unless raw
+          reference=image_rep.color_at_uv((x+0.5)/width.to_f,1.0-(y+0.5)/height.to_f,false)
+          return nil unless reference
+          expected=[reference.red,reference.green,reference.blue,reference.alpha]
+          differences=4.times.map{|i|(raw[i]-expected[i]).abs}
+          max_difference=[max_difference,differences.max].max
+          total+=differences.sum
+        end
+        [orientation,total,max_difference]
+      end
+      valid=scores.select{|entry|entry[2]<=2}
+      return nil if valid.empty?
+      valid.sort_by!{|entry|entry[1]}
+      return nil if valid.length==2 && valid[0][1]==valid[1][1]
+      valid[0][0]
+    rescue StandardError
+      nil
+    end
+
+    def raw_pixel_reader(image_rep,width,height,platform:nil)
+      channel_order=case platform
+                    when :platform_win then :bgr
+                    when :platform_osx then :rgb
+                    else return nil
+                    end
+      return nil unless image_rep.respond_to?(:data) && image_rep.respond_to?(:bits_per_pixel) &&
+                        image_rep.respond_to?(:row_padding) && image_rep.respond_to?(:color_at_uv)
+      bits=image_rep.bits_per_pixel
+      return nil unless [24,32].include?(bits)
+      padding=image_rep.row_padding
+      return nil unless padding.is_a?(Integer) && padding>=0
+      data=image_rep.data
+      return nil unless data.is_a?(String)
+      bytes_per_pixel=bits/8
+      row_stride=width*bytes_per_pixel+padding
+      return nil unless row_stride>=width*bytes_per_pixel && data.bytesize>=row_stride*height
+      orientation=detect_raw_row_order(image_rep,data,width,height,row_stride,bits,channel_order)
+      return nil unless orientation
+      reader=lambda do |x,y|
+        row=orientation==:top_down ? y : height-1-y
+        rgba=raw_components(data,row*row_stride+x*bytes_per_pixel,bits,channel_order)
+        raise 'ImageRep raw pixel buffer ended unexpectedly' unless rgba
+        (rgba[0]<<24)|(rgba[1]<<16)|(rgba[2]<<8)|rgba[3]
+      end
+      {reader:reader,bits_per_pixel:bits,row_padding:padding,row_stride:row_stride,
+       row_order:orientation,channel_order:channel_order}
+    rescue StandardError
+      nil
+    end
+
     def from_image_rep(image_rep, threshold: 170, max_side: 1100, min_pixels: 10,
-                       branch_policy: :reject, progress: nil, polarity: :dark_on_light)
+                       branch_policy: :reject, progress: nil, polarity: :dark_on_light, platform: nil)
       width = image_rep.width.to_i
       height = image_rep.height.to_i
       raise ArgumentError, 'invalid image dimensions' if width < 2 || height < 2
       raise ArgumentError, 'threshold must be 1..254' unless (1..254).cover?(threshold)
       raise ArgumentError, 'invalid raster stroke polarity' unless [:dark_on_light, :light_on_dark].include?(polarity)
       raise ArgumentError, 'invalid minimum component length' unless min_pixels.is_a?(Integer) && min_pixels >= 2
+      platform ||= Sketchup.platform if defined?(Sketchup) && Sketchup.respond_to?(:platform)
+      raw_reader_info = raw_pixel_reader(image_rep,width,height,platform:platform)
+      raw_reader = raw_reader_info && raw_reader_info[:reader]
       pixels_total = width * height
       raise ArgumentError, "image #{width}x#{height} exceeds #{MAX_SCAN_PIXELS} source-pixel safety ceiling; crop/partition the source with overlap" if pixels_total > MAX_SCAN_PIXELS
       # Read source pixels at their native centers; no stride sampling, rescaling
@@ -43,16 +121,25 @@ module LinesToArcs3
         (y0...y1).each do |y|
           v = 1.0 - (y + 0.5) / height.to_f
           (x0...x1).each do |x|
-            color = image_rep.color_at_uv((x + 0.5) / width.to_f, v, false)
-            raise ArgumentError, "unreadable source pixel at (#{x},#{y}); refusing incomplete image" unless color
+            if raw_reader
+              packed=raw_reader.call(x,y)
+              red=(packed>>24)&255
+              green=(packed>>16)&255
+              blue=(packed>>8)&255
+              alpha_byte=packed&255
+            else
+              color=image_rep.color_at_uv((x+0.5)/width.to_f,v,false)
+              raise ArgumentError,"unreadable source pixel at (#{x},#{y}); refusing incomplete image" unless color
+              red,green,blue,alpha_byte=color.red,color.green,color.blue,color.alpha
+            end
             # Alpha is COVERAGE of the image pixel, not visible foreground
             # when completely transparent. Composite against the background
             # selected by stroke polarity: WHITE for dark-on-light and BLACK
             # for light-on-dark. A fixed white matte makes fully-transparent
             # pixels look like white ink in light-on-dark mode (LTA-009).
-            alpha = color.alpha.to_f / 255.0
-            raise ArgumentError, "invalid alpha at (#{x},#{y})" unless alpha.finite? && alpha.between?(0.0, 1.0)
-            luma = 0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue
+            alpha=alpha_byte.to_f/255.0
+            raise ArgumentError,"invalid alpha at (#{x},#{y})" unless alpha.finite? && alpha.between?(0.0,1.0)
+            luma=0.2126*red+0.7152*green+0.0722*blue
             matte = polarity == :light_on_dark ? 0.0 : 255.0
             brightness = luma * alpha + matte * (1.0 - alpha)
             raise ArgumentError, "invalid image color at (#{x},#{y})" unless brightness.finite? && brightness.between?(0.0, 255.0)
@@ -81,7 +168,12 @@ module LinesToArcs3
                    pixel_stride: 1, threshold: threshold, polarity: polarity,
                    raster_downsampled: false, all_source_pixels_scanned: true,
                    source_scan_pixels: scanned, source_scan_tiles: tile_count,
-                   source_tile_edge: TILE_EDGE, source_ink_pixels: ink, discarded_strokes: 0)
+                   source_tile_edge: TILE_EDGE, source_ink_pixels: ink, discarded_strokes: 0,
+                   pixel_reader_mode: raw_reader ? :raw_image_rep_data : :color_at_uv,
+                   raw_bits_per_pixel: raw_reader_info && raw_reader_info[:bits_per_pixel],
+                   raw_row_padding: raw_reader_info && raw_reader_info[:row_padding],
+                   raw_row_order: raw_reader_info && raw_reader_info[:row_order],
+                   raw_channel_order: raw_reader_info && raw_reader_info[:channel_order])
     end
 
     # Exact partition of the raster into non-overlapping tile interiors.

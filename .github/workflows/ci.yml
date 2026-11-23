@@ -35,3 +35,5 @@ jobs:
         run: ruby -I . tests/test_vector_p1_mathematics.rb
       - name: R4 scale calibration and large-raster safety regression
         run: ruby tests/test_r4_scale_calibration.rb
+      - name: R4 raw ImageRep buffer regression
+        run: ruby tests/test_r4_raw_buffer.rb

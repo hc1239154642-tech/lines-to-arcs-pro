@@ -24,13 +24,13 @@ Legacy raster image-width calibration remains supported. Physical width/distance
 
 ### Large raster policy (still an R4 blocker)
 
-Current implementation scans every native source pixel in 256px tiles, stores sparse foreground coordinates, and refuses images above 64,000,000 pixels or 450,000 foreground pixels. This avoids silent line loss but does **not** yet satisfy a scalable huge-image workflow. R4 must benchmark and implement a topology-certified memory-bounded route or keep the refusal explicit. No blind point stride, bilinear resize, or success counter that hides discarded strokes is acceptable.
+Current implementation scans every native source pixel in 256px tiles, stores sparse foreground coordinates, and refuses images above 64,000,000 pixels or 450,000 foreground pixels. R4 adds a validated `ImageRep#data` raw-buffer fast path for Windows BGR(A) and macOS RGB(A), including row-padding and row-orientation checks against `color_at_uv`; any unsupported or ambiguous buffer falls back to `color_at_uv`. This reduces per-pixel API/object overhead but does not yet remove the 64M-pixel ceiling. This avoids silent line loss but does **not** yet satisfy a scalable huge-image workflow. R4 must benchmark and implement a topology-certified memory-bounded route or keep the refusal explicit. No blind point stride, bilinear resize, or success counter that hides discarded strokes is acceptable.
 
 ### Required tests
 
 - A0–A5 portrait/landscape, custom sizes, aspect boundary around 0.5%, malformed dimensions, missing scale, zero/negative/NaN/infinite values.
 - Two-point horizontal, vertical, diagonal, reversed endpoints, near-coincident points, outside-image points, reference uncertainty.
 - Source-unit factors/aliases; unknown/missing units; distinction between coordinate-unit conversion and plotted drawing scale.
-- Full-resolution and large-image boundary fixtures, thin strokes, one-pixel diagonals, parallel strokes, junctions, tile seams, alpha/polarity, cancellation, memory ceilings.
+- Full-resolution raw-buffer equivalence, Windows BGR(A)/macOS RGB(A), 24/32-bit data, row padding, top-down/bottom-up orientation, tile seams, alpha/polarity, cancellation and memory ceilings.
 - Pure Ruby, Python extraction, SketchUp API Mock, and real Windows SketchUp 2026 remain separate gates.
 
