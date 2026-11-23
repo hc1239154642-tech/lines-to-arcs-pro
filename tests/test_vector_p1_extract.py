@@ -52,6 +52,9 @@ class P1ActualFileTests(unittest.TestCase):
             p,_=run(self.svg(bad));self.assertNotEqual(p.returncode,0)
     def test_dxf_native_circle_arc_bulge_line(self):
         def draw(m):
+            # Create the referenced layer explicitly: an undefined DXF layer
+            # is malformed input, not a valid visible-layer regression.
+            m.doc.layers.new('Arcs')
             m.add_circle((0,0),30,dxfattribs={'layer':'Arcs'})
             m.add_arc((120,20),20,0,90,dxfattribs={'layer':'Arcs'})
             m.add_lwpolyline([(180,0,1),(200,0,0)],format='xyb',dxfattribs={'layer':'Arcs'})
