@@ -28,6 +28,15 @@
 | **PNG/JPG/BMP** | 阈值、中心线骨架、链追踪、三种尺度标定 | 像素来源的真实物理精度未知；歧义交叉不自动连接 |
 | **矢量 PDF/SVG/DXF** | **直接提取矢量路径，未先栅格化**；支持筛选、PDF 页码、多种曲线 | 复杂裁剪、非 WCS、退化/不可解释对象拒绝或报告；文字尚不支持可编辑导入 |
 
+### 本轮 SVG/DXF 可见性修复（TEST，未完成宿主验收）
+
+- SVG：内联 `style` 优先于同元素 presentation attributes；隐藏父组允许可见子元素覆写 `visibility`，但 `display:none` 仍阻断子元素。
+- DXF：关闭/冻结图层及实体隐藏标记必须在实体转换和边界计算前统一排除；隐藏几何不参与宽度、范围与毫米比例推断。
+- SVG 极小 Bézier 的 `EPS=1e-8` 为**源坐标**阈值，尚未证明不同物理标定下的预览及模型构造可用性。
+- 以上修复尚未生成新的可安装 RBZ；仓库 `releases/` 中原有 TEST 包**不含本轮变更**。
+
+[本轮缺陷与回归记录](docs/VISIBILITY_EXTRACTION_REVIEW_ZH.md)
+
 ### P1 Round3 重点修复
 
 - SVG 旋转与镜像圆弧、仿射变换后的退化贝塞尔；父子透明度合成和零线宽安全检查。
@@ -67,7 +76,7 @@ Hybrid 拟合 + strict 端点 + reject 异常
 # 在仓库根目录；Python 3 / Ruby 环境须自行安装
 python -m unittest discover -s tests -p "test_*.py" -v
 ruby -c .\lines_to_arcs_3_vectorp1_round3_geom_test.rb
-ruby -I . .	ests	est_vector_p1_mathematics.rb
+ruby -I . tests/test_vector_p1_mathematics.rb
 ```
 
 这些命令只是例子，部分用例依赖可用的 Python PDF/DXF 适配器和 SketchUp Mock。执行前检查 [测试与发布门槛](docs/QUALITY_GATES_ZH.md) 中的依赖和测试类型。GitHub CI 即使通过，也**不能**替代 SketchUp 2026 Windows 的真实 `ArcCurve`、Undo/Redo、保存重开、Face/Edge 完整性验收。
