@@ -230,16 +230,23 @@ def svg_extract(source):
         if tag in ('image','text','use','foreignObject','filter','switch'):
             raise ValueError(f'unsupported SVG drawable <{tag}> requires manual review')
         style=inherited.copy()
-        # SVG `opacity` is composited at *each* element/group, not inherited
-        # like `stroke-opacity`. A child opacity=1 cannot undo parent opacity=.2.
+        # CSS display is not inherited: a display:none ancestor is pruned
+        # before visiting children. visibility *is* inherited and can be
+        # explicitly reset by a descendant to visible.
+        # Opacity applies per group/element and cannot be reset by a child.
         style.pop('opacity',None)
+        style.pop('display',None)
+        # SVG presentation attributes have lower priority than inline style.
+        for key in ('stroke','stroke-opacity','opacity','stroke-width','stroke-dasharray','display','visibility','fill'):
+            if node.get(key) is not None:style[key]=node.get(key)
         if node.get('style'):
             for item in node.get('style').split(';'):
                 if ':' in item:
-                    k,v=item.split(':',1);style[k.strip()]=v.strip()
-        for key in ('stroke','stroke-opacity','opacity','stroke-width','stroke-dasharray','display','visibility','fill'):
-            if node.get(key) is not None:style[key]=node.get(key)
-        if style.get('display')=='none' or style.get('visibility')=='hidden':return
+                    k,v=item.split(':',1)
+                    k=k.strip().lower();v=v.strip()
+                    if k in ('stroke','stroke-opacity','opacity','stroke-width','stroke-dasharray','display','visibility','fill'):
+                        style[k]=v
+        if style.get('display','').strip().lower()=='none':return
         local_opacity=finite(style.get('opacity','1'),'SVG element opacity')
         if not 0<=local_opacity<=1:raise ValueError('invalid SVG opacity')
         combined_opacity=group_opacity*local_opacity
@@ -278,6 +285,10 @@ def svg_extract(source):
                     for i in range(4)]]
         else:raise ValueError(f'unsupported SVG drawing tag <{tag}>')
         if not parts:return
+        # Hidden shapes are not drawable, but hidden groups must still be
+        # traversed: a child may override inherited visibility.
+        if style.get('visibility','visible').strip().lower() in ('hidden','collapse'):
+            return
         stroke=style.get('stroke','none')
         if stroke in ('none','transparent'):
             skipped+=sum(len(p) for p in parts)
@@ -380,8 +391,25 @@ def dxf_extract(source):
             if idx<1 or idx>=len(DXF_DEFAULT_COLORS):return '#000000'
             return '#'+format(DXF_DEFAULT_COLORS[abs(idx)]&0xffffff,'06x')
         except Exception:return '#000000'
+    hidden_counts={'off_or_frozen_layer':0,'invisible_entity':0}
     for index,ent in enumerate(entities):
-        kind=ent.dxftype();layer=ent.dxf.get('layer','0');color=c_hex(ent)
+        kind=ent.dxftype();layer=ent.dxf.get('layer','0')
+        try:
+            layer_record=d.layers.get(layer)
+        except Exception as exc:
+            raise ValueError(f'DXF entity references missing layer {layer!r}') from exc
+        # Use a single visibility rule for both output and geometric bounds.
+        # Negative layer ACI = off; flag bit 1 = frozen. Entity invisible
+        # (DXF 60) and negative entity ACI are also non-drawable.
+        layer_aci=int(layer_record.dxf.get('color',7))
+        layer_flags=int(layer_record.dxf.get('flags',0))
+        if layer_aci<0 or (layer_flags&1):
+            hidden_counts['off_or_frozen_layer']+=1
+            continue
+        if int(ent.dxf.get('invisible',0))!=0 or int(ent.dxf.get('color',256))<0:
+            hidden_counts['invisible_entity']+=1
+            continue
+        color=c_hex(ent)
         if kind=='LINE':parts=[line(xy(ent.dxf.start),xy(ent.dxf.end))]
         elif kind in ('ARC','CIRCLE'):
             if tuple(round(float(v),9) for v in ent.dxf.extrusion)!=(0.,0.,1.):raise ValueError('DXF non-WCS arc normal unsupported')
@@ -433,7 +461,8 @@ def dxf_extract(source):
     return {'width':w,'height':h,'strokes':strokes,'source_format':'dxf',
             'suggested_page_width_mm':w*factor if factor else None,
             'skipped_fill_only_paths':0,'selected_pages':[1],
-            'ignored_non_curve_entities':ignored_non_curve,'dxf_insunits':unit,'dxf_original_bounds':[xmin,ymin,xmax,ymax]}
+            'ignored_non_curve_entities':ignored_non_curve,'ignored_hidden_entities':hidden_counts,
+            'dxf_insunits':unit,'dxf_original_bounds':[xmin,ymin,xmax,ymax]}
 
 def page_list(txt,limit):
     # Validate a range BEFORE expanding it; a hostile 1-999999999 would
