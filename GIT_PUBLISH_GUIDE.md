@@ -1,28 +1,27 @@
-# 发布到个人 GitHub（私有仓库）
+# GitHub 私有仓库与同步说明
 
-推荐仓库：`hc1239154642-tech/lines-to-arcs-sketchup`（Private）。当前连接不具备新建仓库接口，需在 GitHub 网页先建立**不带 README 的空私有仓库**。
+当前已创建私有仓库：**https://github.com/hc1239154642-tech/lines-to-arcs-pro**。
 
-已经准备好本地 Git 初始提交，可通过提供的 `.bundle` 恢复历史，或直接从 Git-ready ZIP 上传。
-
-## 有 Git 命令行的电脑
-
-从 Git-ready ZIP 解压并进入根目录后：
+## 克隆与运行
 
 ```powershell
-git init -b main
-git add -A
-git -c user.name="Developer" -c user.email="dev@example.invalid" commit -m "test: LTA-011 P1 Round3 vector geometry boundaries"
-git remote add origin https://github.com/hc1239154642-tech/lines-to-arcs-sketchup.git
-git push -u origin main
+git clone https://github.com/hc1239154642-tech/lines-to-arcs-pro.git
+cd lines-to-arcs-pro
+python scripts/reassemble_beta7_source.py
 ```
 
-也可恢复提供的 Git bundle（含实际已生成的初始提交）：
+原始 beta.7 ZIP 存放为 `immutable_baselines/parts/*.part-*` 无损分片，重组脚本每一片及整体 SHA-256 均校验，且不会覆盖已有输出。**不要将重组的 ZIP 再次提交到 Git**，仓库已保留其完整构建原料和哈希。
+
+安装 TEST 扩展请查看 [Windows 安装说明](docs/INSTALL_WINDOWS_ZH.md)。当仅修改文档或执行自动化测试时，不会因此取得 SketchUp 2026 Windows 宿主验收资格。
+
+## 后续版本更新
 
 ```powershell
-git clone .\lines-to-arcs-sketchup-round3.bundle lines-to-arcs-sketchup
-cd lines-to-arcs-sketchup
-git remote add origin https://github.com/hc1239154642-tech/lines-to-arcs-sketchup.git
-git push -u origin main
+git checkout -b fix/<问题编号>-<描述>
+# 修改代码 + 添加最小复现及回归
+# 使用 TEST RBZ 包检查真实运行文件
+# 本地测试、日志与 diff
+# 推送独立分支，创建 Pull Request 供审查
 ```
 
-**重要：** 上传前务必确认你对源码及基线内的全部文件有上传权限；默认保持私有。不要将没有 Windows 实机证明的版本标为 Stable。
+仓库保持 **Private**。未完成实机测试、独立审查、开源权利核实之前不声明 Stable、不自动公开，也不加入真实客户图纸及包含隐私的日志。

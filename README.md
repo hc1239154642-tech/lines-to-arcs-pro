@@ -1,53 +1,103 @@
-# Lines To Arcs 3.0 — SketchUp 曲线重建（LTA-011 P1 Round3 TEST）
+# Lines To Arcs 3.0 · SketchUp 智能曲线重建
 
-> **状态：TEST / 未通过 Windows SketchUp 2026 实机验收，不是 Stable。** 这是便于追踪和复审的源码工程。不要用于未经备份的生产 SKP。
+**中文** · [English](README.en.md) · **LTA-011 P1 Round3 / TEST** · **SketchUp 2026 Windows 实机未验收**
 
-## 功能概览
+> 将 SketchUp 分段线、图片线稿和 PDF/SVG/DXF 矢量路径，尽可能安全地转换为**原生圆弧、圆或可编辑曲线**；对未知尺度、错误拓扑和无法证明的几何保持拒绝，不靠忽略漏线提高成功率。
 
-| 输入 | 当前实现 | 输出与限制 |
+## ✨ 为什么做这个插件？
+
+建模时常见的麻烦：圆弧炸成几十段直线，矢量图纸导入后失去曲线属性，图片线稿只能手工描摹；“看上去顺滑”不代表原生可编辑，程序测试通过也不等于不会损坏真实模型。
+
+本项目的基本闭环：**确认输入 → 保留原件 → 识别拓扑 → 统一 Hybrid 拟合 → 全链路精度分级 → 预览 → 安全创建 → 真实实体回读**。
+
+## 🚀 快速安装（Windows / SketchUp 2026）
+
+1. 在 [GitHub 仓库](https://github.com/hc1239154642-tech/lines-to-arcs-pro) 中下载 `releases/` 的 **Round3 TEST RBZ**。
+2. 在 SketchUp **扩展程序管理器 → 安装扩展程序**，选择 RBZ。**先禁用其他 Lines To Arcs 版本并重启**；不同 TEST 版仍共享 `LinesToArcs3` Ruby 命名空间。
+3. **使用测试 SKP 副本**，勿在唯一生产模型中试用。
+4. 矢量 PDF / SVG / DXF 路线使用**外部 Python 3 适配器**；根据所选格式安装对应 `pymupdf` / `ezdxf` 依赖（不随 RBZ 捆绑，许可证需自行核实）。
+5. 打开 `Import Vector PDF / SVG / DXF [P1 TEST]`；需要诊断时点击 **Export Vector Diagnostic Log**，P1 预览中可按 **L**。
+
+详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
+
+## 🧭 三种输入模式
+
+| 输入 | 本地已实现的路径 | 输出和边界 |
 |---|---|---|
-| SketchUp 分段 Edge | Hybrid 几何拟合、严格端点、拓扑与安全检查 | 原生圆弧、圆或可编辑 Curve/Edge；宿主需验收 |
-| PNG/JPG/BMP 线稿 | 像素中心线、分支标记、尺度标定 | 以模型坐标输出；图片物理精度不能仅凭拟合证明 |
-| 矢量 PDF | 直接提取矢量路径（外部 Python 适配器） | 不栅格化 PDF；无尺度/不支持路径须拒绝或提示 |
-| SVG / DXF（LTA-011 P1） | 直线、圆弧、贝塞尔及复合路径、层/颜色筛选 | 部分裁剪、非平面坐标、退化对象安全拒绝 |
+| **SketchUp Edge** | 线链收集、拓扑、直线/圆/圆弧/Helix/B-Spline/Composite 的 Hybrid 拟合 | 圆弧/圆优先原生实体；空间曲线为可编辑 Edge/Curve；须宿主验收 |
+| **PNG/JPG/BMP** | 阈值、中心线骨架、链追踪、三种尺度标定 | 像素来源的真实物理精度未知；歧义交叉不自动连接 |
+| **矢量 PDF/SVG/DXF** | **直接提取矢量路径，未先栅格化**；支持筛选、PDF 页码、多种曲线 | 复杂裁剪、非 WCS、退化/不可解释对象拒绝或报告；文字尚不支持可编辑导入 |
 
-## 本次重点：P1 Round3 几何边界修复
+### P1 Round3 重点修复
 
-- SVG 镜像/旋转圆弧、极小变换下退化曲线与端点检查。
-- SVG 父子透明度与零笔画宽度处理，无法正确解释的裁剪拒绝导入。
-- DXF 弧线/bulge 边界、单位和非 WCS 法向安全防护。
-- PDF 多页几何坐标同步和分页检测。
-- 工具条 `Export Vector Diagnostic Log` 导出诊断日志，P1 预览支持 `L` 快捷键。
+- SVG 旋转与镜像圆弧、仿射变换后的退化贝塞尔；父子透明度合成和零线宽安全检查。
+- DXF 正负 Bulge、单位缺失和非 WCS 法向的边界处理。
+- PDF 多页坐标同步；逐笔画预览、图层/颜色筛选及诊断日志。
+- **LTA-012 可编辑文字 A 模式是下一阶段需求，尚未实现。** 无法解析的文字必须报告，不得静默忽略。
 
-**注意：** LTA-012 的可编辑文字导入 A 模式尚未实施；不能把跳过 TEXT/MTEXT/SVG text 当作成功转换。
+[第三轮审查证据](docs/ROUND3_GEOMETRY_BOUNDARY_AUDIT.md) · [阶段计划](docs/LTA011_阶段实施矩阵与质量门槛.md)
 
-## 安装测试
+## 🔁 使用流程
 
-1. 使用本仓库 `releases/` 下的 Round3 TEST RBZ；保留原始 beta.7 及回退文件。
-2. 在 SketchUp 中禁用其他 Lines To Arcs 版本后重启（共享 `LinesToArcs3` Ruby 命名空间）。
-3. 在测试 SKP 副本中安装扩展并测试 `Import Vector PDF / SVG / DXF [P1 TEST]`。
-4. 向运行环境提供 Python 3，并按需安装 `pymupdf`、`ezdxf`；注意许可证合规，依赖本仓库**未**捆绑。
-5. 用真实 SketchUp 2026 验证 `ArcCurve` 数量、圆心/半径/端点/法向、独立群组、Undo/Redo、保存重开以及未选模型完整性。
+```text
+选择 Edge / 位图 / 矢量文件
+       ↓
+读取来源、比例、页面/图层/颜色
+       ↓
+拓扑检查：断点 / 重复 / 交叉 / 闭环
+       ↓
+Hybrid 拟合 + strict 端点 + reject 异常
+       ↓
+拟合与离散化误差认证（仅有证据时）
+       ↓
+用户预览：确认/取消/导出诊断日志
+       ↓
+独立群组或安全事务中创建 → 回读验证
+       ↓
+真实 SketchUp 2026 Windows：Undo/Redo、保存重开和原模型不变性验收
+```
 
-详细用法：[README_ROUND3.md](README_ROUND3.md)；逐项审查：[docs/ROUND3_GEOMETRY_BOUNDARY_AUDIT.md](docs/ROUND3_GEOMETRY_BOUNDARY_AUDIT.md)。
+### 精度说清楚
 
-## 代码结构
+`≤0.10 mm` 是满足条件时的**数学拟合与输出几何**验收目标；它不证明图片像素、PDF 图纸比例、字体或扫描失真天然具有 0.10mm 物理精度。输入实际比例未知时必须标注未知。**普通 Curve/Edge 不得冒充原生 ArcCurve；零原生圆弧不能通过指定的圆弧验收样件。**
 
-- `lines_to_arcs_3_vectorp1_round3_geom_test.rb`：SketchUp 扩展入口。
-- `lines_to_arcs_3_vectorp1_round3_geom_test/`：RBZ 实际运行文件。
-- `tests/`、`fixtures/`：回归、边界与已知真值样件。
-- `audit_logs/`、`patches/`：修复前后日志和 Diff。
-- `immutable_baselines/`：不可变原始版本 / 回退基线。
-- `build_round3.py`：本轮构建脚本，需核对原工作目录依赖。
-- `releases/`：本轮测试版 RBZ。
+## 🧪 运行测试与区分证据
 
-## 精度、验收及责任边界
+```powershell
+# 在仓库根目录；Python 3 / Ruby 环境须自行安装
+python -m unittest discover -s tests -p "test_*.py" -v
+ruby -c .\lines_to_arcs_3_vectorp1_round3_geom_test.rb
+ruby -I . .	ests	est_vector_p1_mathematics.rb
+```
 
-- **0.10mm 是有条件的数学拟合/几何离散化目标，不代表 PDF/SVG/DXF 图形源的真实物理尺寸已验证。**
-- 源码/Mock 测试与 Windows SketchUp 2026 实机测试分开记录。后者目前无通过证据。
-- 不支持的裁剪、投影/非 WCS 坐标、歧义拓扑和缺失文字必须明确报告，不可静默丢弃。
-- 原始扩展、数学引擎、测试结果、回退包均保持可核查。第三轮审查属于本地反向测试，不等于独立第二 Agent。
+这些命令只是例子，部分用例依赖可用的 Python PDF/DXF 适配器和 SketchUp Mock。执行前检查 [测试与发布门槛](docs/QUALITY_GATES_ZH.md) 中的依赖和测试类型。GitHub CI 即使通过，也**不能**替代 SketchUp 2026 Windows 的真实 `ArcCurve`、Undo/Redo、保存重开、Face/Edge 完整性验收。
 
-## 许可
+## 📁 仓库结构
 
-本工程未声明统一的开源许可；在确认全部源码和原始回退包权利归属前，建议保持 **Private**。PyMuPDF / 其他依赖须遵循各自许可条款。未经核准不要改为公开仓库。
+```text
+lines-to-arcs-pro/
+├── README.md / README.en.md
+├── lines_to_arcs_3_vectorp1_round3_geom_test.rb
+├── lines_to_arcs_3_vectorp1_round3_geom_test/  # 实际运行入口、Ruby 引擎、外部适配器
+├── fixtures/                                   # 合成真值 PDF/SVG/DXF 样件
+├── tests/                                      # Python/Ruby/宿主验收脚本
+├── audit_logs/ / patches/                     # 修复前后日志与 diff
+├── immutable_baselines/parts/                 # 原始 beta.7 源码 ZIP 无损分片；使用脚本重组
+├── releases/                                   # 独立 TEST RBZ
+└── docs/                                       # 使用、架构、开发与复盘
+```
+
+原始 beta.7 源码 ZIP 因 GitHub 单次上传限制以无损分片保存：执行 `python scripts/reassemble_beta7_source.py` 并验证 SHA-256，详见 [回退说明](immutable_baselines/README.md)。
+
+## 📚 开发复盘、工作流与问题报告
+
+- [第一性原则开发工作流（大白话）](docs/WORKFLOW_ZH.md)：确认问题→复现→穷举与二分→最小修复→三轮复审→发版。
+- [三轮开发复盘](docs/RETROSPECTIVE_ZH.md)：哪些地方做错、怎样防止重演。
+- [审查与质量门槛](docs/QUALITY_GATES_ZH.md)：真实 SketchUp、Mock、纯 Ruby 分级；LTA-001～012 状态。
+- [安装与故障排查](docs/INSTALL_WINDOWS_ZH.md) · [架构与算法](docs/ARCHITECTURE_ZH.md) · [回退与发布](docs/RELEASE_ROLLBACK_ZH.md)
+
+## ⚠️ 发布状态、隐私与许可证
+
+本仓库目前为 **TEST**，**不是 Stable，也未完成独立第二 Agent 审核及 SketchUp 2026 Windows 实机验收**。不支持的路径、交叉、非 WCS DXF、裁剪、无法解析的文字应显式报告、拒绝或交人工确认，不能隐藏遗漏。禁止上传私人图纸、客户模型或带有本机敏感路径的日志。当前未声明统一开源许可证，仓库保持 **Private**，依赖须单独核实授权。
+
+仓库文档结构借鉴了你已有的 PPT Layout Pro 和 Software Development Audit Skills 仓库，以及 [indesign-cli](https://github.com/zhanglongxiao111/indesign-cli) 的“定位→安装→用法→验证→问题”说明组织方法；**不代表复制其工具或源码**。
