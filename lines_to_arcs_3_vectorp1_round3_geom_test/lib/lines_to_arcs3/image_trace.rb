@@ -103,11 +103,12 @@ module LinesToArcs3
       raise ArgumentError, 'threshold must be 1..254' unless (1..254).cover?(threshold)
       raise ArgumentError, 'invalid raster stroke polarity' unless [:dark_on_light, :light_on_dark].include?(polarity)
       raise ArgumentError, 'invalid minimum component length' unless min_pixels.is_a?(Integer) && min_pixels >= 2
+      pixels_total = width * height
+      raise ArgumentError, "image #{width}x#{height} exceeds #{MAX_SCAN_PIXELS} source-pixel safety ceiling; crop/partition the source with overlap" if pixels_total > MAX_SCAN_PIXELS
+      # Reject oversized input BEFORE allocating a second full decoded ImageRep#data buffer.
       platform ||= Sketchup.platform if defined?(Sketchup) && Sketchup.respond_to?(:platform)
       raw_reader_info = raw_pixel_reader(image_rep,width,height,platform:platform)
       raw_reader = raw_reader_info && raw_reader_info[:reader]
-      pixels_total = width * height
-      raise ArgumentError, "image #{width}x#{height} exceeds #{MAX_SCAN_PIXELS} source-pixel safety ceiling; crop/partition the source with overlap" if pixels_total > MAX_SCAN_PIXELS
       # Read source pixels at their native centers; no stride sampling, rescaling
       # or ink-pixel pooling. Work through bounded rectangular tiles while
       # retaining sparse foreground coordinates in ORIGINAL image indices.

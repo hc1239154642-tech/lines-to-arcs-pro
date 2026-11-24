@@ -39,7 +39,7 @@
 - **显式单位**：矢量输入可声明 mm/cm/m/in/ft/PDF pt/CSS px；单位换算不等于绘图比例认证，非 1:1 图纸仍须已知尺寸校准。
 - **无猜测默认值**：图像实际宽度、两点真实距离为空时必须输入；参考不确定度为空保留 UNKNOWN。
 - **大图读取优化**：Windows BGR(A)/macOS RGB(A) 使用经过 color_at_uv 抽样校验的 ImageRep#data 快速读取；不支持或方向不明确时回退原 API。
-- **未关闭项**：64,000,000 源像素及 450,000 前景像素安全上限仍在；当前没有宣称完成超大图缩采样。SketchUp 2026 Windows 实机尚未验收。
+- **文字不丢失门槛**：PDF 可提取文字、DXF 可见 TEXT/MTEXT/DIMENSION 在 A 模式实现前明确拒绝整次几何导入；SVG 可见文字原已拒绝。不能将文字缺失当作成功。\n- **未关闭项**：64,000,000 源像素及 450,000 前景像素安全上限仍在；当前没有宣称完成超大图缩采样。SketchUp 2026 Windows 实机尚未验收。
 
 R4 TEST RBZ 由 GitHub Actions 的 lta-r4-geometry-calibration-test-rbz artifact 生成，不覆盖 releases/ 中的 Round3 历史安装包。下载入口：[R4 分支 CI](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions?query=branch%3Ar4%2Fgeometry-calibration)。
 

@@ -79,6 +79,21 @@ class R4RawBufferTest < Minitest::Test
     assert_nil LinesToArcs3::ImageTrace.raw_pixel_reader(uniform,8,6,platform: :platform_osx)
   end
 
+  def test_oversized_scan_guard_runs_before_raw_buffer_materialization
+    image=Object.new
+    image.define_singleton_method(:width){8001}
+    image.define_singleton_method(:height){8000}
+    calls=[]
+    image.define_singleton_method(:bits_per_pixel){24}
+    image.define_singleton_method(:row_padding){0}
+    image.define_singleton_method(:data){calls<<:data;raise 'must not materialize'}
+    image.define_singleton_method(:color_at_uv){|*|calls<<:color;raise 'must not read'}
+    assert_raises(ArgumentError) do
+      LinesToArcs3::ImageTrace.from_image_rep(image,platform: :platform_win)
+    end
+    assert_empty calls
+  end
+
   def test_raw_buffer_fast_path_scans_all_pixels_and_preserves_boundary_stroke
     image=RawBufferImage.new(1101,1100,bits_per_pixel:24,row_padding:0,row_order: :top_down,channel_order: :bgr,pattern: :line,line_y:0)
     result=LinesToArcs3::ImageTrace.from_image_rep(image,min_pixels:10,platform: :platform_win)

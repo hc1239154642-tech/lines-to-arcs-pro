@@ -193,7 +193,7 @@ module LinesToArcs3
         "Manual omissions (source unchanged): #{omitted.empty? ? 'NONE' : omitted.join(',')}. " \
         "Forced source-chain fallbacks: #{@forced_fallback_count || 0}.\n" \
         "Automatic filters excluded #{@data['excluded_by_filter_count'] || 0} source paths. " \
-        "Ignored DXF annotations: #{@data['ignored_non_curve_entities'] || {}}. " \
+        "Ignored DXF non-text points: #{@data['ignored_non_curve_entities'] || {}}. " \
         "Source geometric/physical accuracy NOT certified.\n" \
         "Create one independent group?"
       UI.messagebox(answer,MB_YESNO)==IDYES

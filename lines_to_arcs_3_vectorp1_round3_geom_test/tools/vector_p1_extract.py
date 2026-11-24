@@ -441,7 +441,13 @@ def dxf_extract(source):
                 start=math.atan2(a[1]-center[1],a[0]-center[0]);delta=4*math.atan(bb)
                 parts.append({'type':'elliptical_arc','center':center,'rx':radius,'ry':radius,'rotation_rad':0.,
                               'start_rad':start,'sweep_rad':delta,'p':[a,b]})
-        elif kind in ('TEXT','MTEXT','POINT','DIMENSION'):
+        elif kind in ('TEXT','MTEXT','DIMENSION'):
+            raise ValueError(
+                f'LTA-012 editable text A mode pending: visible DXF {kind} '
+                f'on layer {layer} (entity index {index}); refusing geometry-only import '
+                '(no text may be silently omitted)'
+            )
+        elif kind=='POINT':
             ignored_non_curve[kind]=ignored_non_curve.get(kind,0)+1
             continue
         else:
@@ -488,7 +494,7 @@ def page_list(txt,limit):
 
 def pdf_extract(source,pages):
     import fitz
-    from pdf_vector_extract import parse_drawing,MAX_PDF_BYTES
+    from pdf_vector_extract import parse_drawing,MAX_PDF_BYTES,reject_pdf_text_before_import
     doc=fitz.open(str(source))
     if doc.needs_pass:raise ValueError('encrypted PDF refused')
     selected=page_list(pages,len(doc))
@@ -499,6 +505,7 @@ def pdf_extract(source,pages):
         if w is None:w,h=float(page.rect.width),float(page.rect.height)
         if abs(float(page.rect.width)-w)>1e-5 or abs(float(page.rect.height)-h)>1e-5:
             raise ValueError('PDF batch requires equal page dimensions; select separate pages')
+        reject_pdf_text_before_import(page,page_num)
         initial_count=len(strokes)
         for index,drawing in enumerate(page.get_drawings()):
             parsed,skip=parse_drawing(index,drawing)

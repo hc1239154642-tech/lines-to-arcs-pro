@@ -99,6 +99,41 @@ def parse_drawing(index, drawing):
     return output, None
 
 
+
+def extractable_pdf_text_character_count(page):
+    """Detect digital PDF text before geometry extraction; not OCR and not font reconstruction.
+
+    Count visible and hidden text instructions, including searchable OCR layers.
+    No original text or font names are saved to logs. A text-only crop may contain
+    characters even if ordinary PDF 'words' extraction would return nothing.
+    """
+    try:
+        document=page.get_text('rawdict')
+    except Exception as exc:
+        raise ValueError('LTA-012 PDF text preflight failed; geometry import refused') from exc
+    count=0
+    for block in document.get('blocks',[]):
+        if block.get('type')!=0:
+            continue
+        for line in block.get('lines',[]):
+            for span in line.get('spans',[]):
+                count+=len(span.get('chars',[]))
+                if not span.get('chars') and span.get('text'):
+                    count+=len(span['text'])
+    return count
+
+
+def reject_pdf_text_before_import(page,page_num):
+    count=extractable_pdf_text_character_count(page)
+    if count>0:
+        raise ValueError(
+            f'LTA-012 editable text A mode pending: PDF page {page_num} has '
+            f'{count} extractable text characters; refusing geometry-only import '
+            '(no text may be silently omitted)'
+        )
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('pdf')
@@ -119,6 +154,7 @@ def main():
     page = document[args.page - 1]
     if page.rotation != 0:
         raise ValueError('rotated pages are not yet supported by LTA-011 P0; normalize PDF page rotation first')
+    reject_pdf_text_before_import(page,args.page)
     drawings = page.get_drawings()
     if len(drawings) > MAX_ITEMS: raise ValueError('too many PDF drawing paths')
     strokes = []

@@ -24,7 +24,15 @@ Legacy raster image-width calibration remains supported. Physical width/distance
 
 ### Large raster policy (still an R4 blocker)
 
-Current implementation scans every native source pixel in 256px tiles, stores sparse foreground coordinates, and refuses images above 64,000,000 pixels or 450,000 foreground pixels. R4 adds a validated ImageRep#data raw-buffer fast path for Windows BGR(A) and macOS RGB(A), including row-padding and row-orientation checks against color_at_uv; unsupported or ambiguous buffers fall back to color_at_uv. This reduces per-pixel API/object overhead but does not yet remove the 64M-pixel ceiling. R4 adds a validated `ImageRep#data` raw-buffer fast path for Windows BGR(A) and macOS RGB(A), including row-padding and row-orientation checks against `color_at_uv`; any unsupported or ambiguous buffer falls back to `color_at_uv`. This reduces per-pixel API/object overhead but does not yet remove the 64M-pixel ceiling. This avoids silent line loss but does **not** yet satisfy a scalable huge-image workflow. R4 must benchmark and implement a topology-certified memory-bounded route or keep the refusal explicit. No blind point stride, bilinear resize, or success counter that hides discarded strokes is acceptable.
+The current 256px-tile implementation scans source pixels at native resolution. R4 uses validated `Sketchup::ImageRep#data` (Windows BGR(A) / macOS RGB(A)), checks row padding and orientation against `color_at_uv`, and falls back to the existing reader when ambiguous. **Important**: input beyond 64M pixels or 450k foreground pixels is still refused rather than downsampled. The size preflight runs before allocation of the additional raw buffer. No benchmark or SketchUp 2026 Windows host acceptance has yet certified performance or physical precision.
+
+## LTA-012 text loss blocker (R4 guard, A mode not implemented)
+
+- Previously, P1 DXF silently skipped visible TEXT/MTEXT/DIMENSION; P0/P1 PDFs did not check page text at all.
+- Now, visible DXF TEXT/MTEXT/DIMENSION and **digitally extractable** PDF text on selected pages cause **explicit extraction refusal** before preview or model mutation.
+- PDF guard counts characters from the raw text structure, including invisible searchable OCR text. It saves only a count in the refusal message, never the extracted text.
+- SVG drawable `<text>` was already refused by P1. Text converted to outlines and text inside images cannot be recovered as editable text from this guard; they require later A/B-mode handling and source review.
+- This is a fail-closed interim safeguard, **not** editable text import. Next phase prioritizes SketchUp editable annotations (A) with separate outline geometry (B), explicit fallback and typographic fidelity evidence.
 
 ### Required tests
 
