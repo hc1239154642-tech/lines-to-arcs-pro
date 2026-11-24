@@ -9,12 +9,12 @@
   "branch": "r8/topology-manual-review",
   "extension_id": "lines_to_arcs_3_r8_topology_test",
   "release_gates": {
-    "ruby_topology_detection": "CI_PENDING",
-    "manual_endpoint_alignment_and_undo": "CI_PENDING",
-    "post_edit_error_recertification": "CI_PENDING",
-    "python_vector_regression": "CI_PENDING",
-    "ruby_prior_regression": "CI_PENDING",
-    "rbz_source_hash_and_isolated_identity": "CI_PENDING",
+    "ruby_topology_detection": "GITHUB_CI_PASS",
+    "manual_endpoint_alignment_and_undo": "GITHUB_CI_PASS",
+    "post_edit_error_recertification": "GITHUB_CI_PASS",
+    "python_vector_regression": "GITHUB_CI_PASS",
+    "ruby_prior_regression": "GITHUB_CI_PASS",
+    "rbz_source_hash_and_isolated_identity": "GITHUB_CI_PASS",
     "full_native_topological_weld": "NOT_IMPLEMENTED",
     "junction_semantic_decision": "HUMAN_CONFIRMATION_ONLY",
     "windows_sketchup_2026": "NOT_RUN",
@@ -22,5 +22,7 @@
     "independent_reviewer": "NOT_RUN",
     "huge_raster_topology_certification": "BLOCKED",
     "editable_text_import": "NOT_IMPLEMENTED"
-  }
+  },
+  "ci_verified_run": 45306168066,
+  "ci_verified_commit": "04deb53d0041c3fd6c77e0e4a3fa43e4c49fa7b9"
 }
