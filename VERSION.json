@@ -9,9 +9,9 @@
   "branch": "r6/vector-geometry-gates",
   "extension_id": "lines_to_arcs_3_r6_vectorgate_test",
   "release_gates": {
-    "math_unit_and_mock": "CI_PENDING",
-    "rbz_integrity": "CI_PENDING",
-    "github_python_ruby_regression": "CI_PENDING",
+    "math_unit_and_mock": "GITHUB_CI_PASS",
+    "rbz_integrity": "GITHUB_CI_PASS",
+    "github_python_ruby_regression": "GITHUB_CI_PASS",
     "cropped_pdf_visible_boundary": "REJECTS_UNSUPPORTED_CROP",
     "full_clipping_implementation": "NOT_IMPLEMENTED",
     "windows_sketchup_2026": "NOT_RUN",
@@ -19,5 +19,7 @@
     "independent_reviewer": "NOT_RUN",
     "huge_raster_topology_certification": "BLOCKED",
     "editable_text_import": "NOT_IMPLEMENTED"
-  }
+  },
+  "ci_verified_run": 45301173032,
+  "ci_verified_commit": "c1cc226670424a0797be47a5bcdf44f33b5f7cca"
 }
