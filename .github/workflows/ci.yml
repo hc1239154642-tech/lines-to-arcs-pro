@@ -29,6 +29,11 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Python helpers for Ruby -> Python integration mocks
+        run: python -m pip install pymupdf ezdxf
       - name: Syntax check Ruby extension and host test files
         shell: bash
         run: |

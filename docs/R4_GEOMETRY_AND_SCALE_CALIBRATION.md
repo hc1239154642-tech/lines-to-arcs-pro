@@ -58,3 +58,9 @@ After both Ruby and Python test jobs pass, GitHub Actions builds an isolated TES
 ## R4 专项边界穷举与原始回归加固
 
 纸张尺寸唯一真值集中到 ScaleCalibration::PAPER_FORMATS_MM，UI 直接引用，避免 UI/引擎尺寸不一致。扩展 A0–A5 12 种横/竖版，0.5% 阈值附近二分反例，0/负数/NaN/Infinity、反向及斜向两点标定回归。CI 新增 P0 PDF 提取和之前的 Ruby loader/预览/事务/Mock 脚本整体回归；结果仍归类为云端单元与 Mock，非 SketchUp 2026 实机验收。
+
+## CI-001｜扩展 Mock 回归首次失败（环境故障）
+
+首次将完整 Ruby Mock 脚本并入云端回归后，`tests/test_vector_p1_command_mock.rb` 中真实 SVG/DXF/PDF Python 调用缺少 `ezdxf` 和 `fitz`，表现为 Python `ModuleNotFoundError`。**这不是几何算法产生了回归缺陷**，因为此前 Ruby job 只执行纯 Ruby 数学，不准备外部 Python 运行时。保留失败记录：GitHub Actions `45298399954`，具体 Ruby job `138124502690`。
+
+修复方式：在 Ruby job 中显式配置 Python 3.11 并安装 `pymupdf`、`ezdxf` 后再执行 Ruby Mock 全量回归。失败阶段不可记作通过，须等待修复后实际 CI 结果。Windows SketchUp 实机和独立 Agent 审查仍为 NOT_RUN。
