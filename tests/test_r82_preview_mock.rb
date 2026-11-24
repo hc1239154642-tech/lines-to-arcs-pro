@@ -58,13 +58,17 @@ class R82PreviewChoiceIntegrationTest < Minitest::Test
     assert_equal 2,root.entities.count
   end
 
-  def test_connect_request_cannot_fake_real_weld_in_r82
-    assert key(67) # C: record connect request
+  def test_connect_request_without_real_vertex_host_aborts_and_cannot_false_pass
+    assert key(67) # C: request native connect
     assert_equal 0,@model.entities.count
     refute @tool.commit
-    assert_equal 0,@model.starts
+    # In R8.3 the plan reaches the transaction, but this older FakeModel
+    # intentionally has no native add_line/Vertex support. It MUST abort.
+    assert_equal 1,@model.starts
+    assert_equal 1,@model.aborts
+    assert_equal 0,@model.commits
     assert_equal 0,@model.entities.count
-    assert UI.messages.any?{|msg| msg.to_s.include?('cannot create native welded topology')}
+    assert UI.messages.any?{|msg| msg.to_s.include?('transaction aborted')}
   end
 
   def test_undo_choice_reopens_required_review
