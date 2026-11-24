@@ -2,14 +2,21 @@
 require 'minitest/autorun'
 require_relative 'test_r8_p1_preview_mock'
 
-class R82PreviewChoiceIntegrationTest < R8P1ManualPreviewMockTest
+class R82PreviewChoiceIntegrationTest < Minitest::Test
   def setup
-    super
+    # Reuse fixture setup without inheriting unrelated R8.1 test methods.
+    R8P1ManualPreviewMockTest.instance_method(:setup).bind(self).call
     @records[0][:points]=[[0.0,0.0,0.0],[10.0,10.0,0.0]]
     @records[1][:points]=[[0.0,10.0,0.0],[10.0,0.0,0.0]]
     snap=LinesToArcs3::GeometryIntegrity.snapshot_context(@model.entities,[])
     @tool=LinesToArcs3::VectorImportP1PreviewTool.new(
       @model,@model.entities,@source,'1',@data,@cal,@records,snap,[])
+  end
+
+  def key(n)
+    view=Object.new
+    def view.invalidate;end
+    @tool.onKeyDown(n,0,0,view)
   end
 
   def test_crossing_requires_choice_before_any_sketchup_transaction
