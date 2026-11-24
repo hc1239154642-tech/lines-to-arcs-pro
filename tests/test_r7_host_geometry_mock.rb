@@ -87,7 +87,7 @@ class R7HostGeometryStrictMockTest < Minitest::Test
   end
 
   def test_known_truth_exactly_one_arc_and_one_line
-    model,*=good_model
+    model=good_model.first
     s=Gate.verify!(model)
     assert_equal 1,s['native_arc_count']
     assert_in_delta 30.0,s['native_circle_radius_mm'],1e-7
@@ -96,13 +96,13 @@ class R7HostGeometryStrictMockTest < Minitest::Test
   end
 
   def test_plain_edge_only_with_zero_native_arcs_must_fail
-    model,curve,edges,*=good_model
+    model,curve,edges=good_model
     edges.each { |e| e.curve=nil }
     assert_raises(RuntimeError){ Gate.verify!(model) }
   end
 
   def test_generic_curve_not_arccurve_must_fail
-    model,curve,edges,*=good_model
+    model,curve,edges=good_model
     fake=Object.new
     edges.each { |e| e.curve=fake }
     assert_raises(RuntimeError){ Gate.verify!(model) }
@@ -111,47 +111,47 @@ class R7HostGeometryStrictMockTest < Minitest::Test
   def test_wrong_radius_center_normal_are_all_rejected
     [[:radius,20.0/25.4],[:center,Point.new(110.0/25.4,100.0/25.4,0)],
       [:normal,Point.new(0.0,0.0,-1.0)]].each do |attribute,value|
-      model,curve,*=good_model
+      model,curve=good_model
       curve.public_send(attribute.to_s+'=',value)
       assert_raises(RuntimeError){Gate.verify!(model)},attribute.to_s
     end
   end
 
   def test_open_arc_cannot_pass_full_circle_fixture
-    model,curve,*=good_model
+    model,curve=good_model
     curve.circular=false
     assert_raises(RuntimeError){Gate.verify!(model)}
   end
 
   def test_missing_or_foreign_arc_edge_rejected
-    model,curve,edges,*=good_model
+    model,curve,edges=good_model
     edges.last.curve=nil
     assert_raises(RuntimeError){Gate.verify!(model)}
-    model,curve,edges,*=good_model
+    model,curve,edges=good_model
     curve.edges=edges[0...-1]
     assert_raises(RuntimeError){Gate.verify!(model)}
   end
 
   def test_wrong_line_endpoint_rejected
-    model,curve,edges,line,*=good_model
+    model,curve,edges,line=good_model
     line.start.position=to_inches(999,999)
     assert_raises(RuntimeError){Gate.verify!(model)}
   end
 
   def test_extra_loose_root_or_child_entity_is_not_ignored
-    model,*=good_model
+    model=good_model.first
     model.entities.to_a << FakeEdge.new(to_inches(0,0),to_inches(1,0))
     assert_raises(RuntimeError){Gate.verify!(model)}
-    model,curve,edges,line,root,*=good_model
+    model,curve,edges,line,root=good_model
     root.entities.to_a << FakeEdge.new(to_inches(0,0),to_inches(1,0))
     assert_raises(RuntimeError){Gate.verify!(model)}
   end
 
   def test_wrong_calibration_or_false_physical_certification_rejected
-    model,curve,edges,line,root,*=good_model
+    model,curve,edges,line,root=good_model
     root.attributes[[Gate::DICT,'calibration_json']]=JSON.generate({'physically_calibrated'=>false,'mm_per_pt'=>Gate::EXPECTED_SCALE})
     assert_raises(RuntimeError){Gate.verify!(model)}
-    model,curve,edges,line,root,*=good_model
+    model,curve,edges,line,root=good_model
     root.attributes[[Gate::DICT,'physical_total_error_certified']]=true
     assert_raises(RuntimeError){Gate.verify!(model)}
   end
