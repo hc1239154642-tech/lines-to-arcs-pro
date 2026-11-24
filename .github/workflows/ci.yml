@@ -47,11 +47,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build isolated R4 TEST RBZ
         run: python tools/build_r4_test_rbz.py
+      - name: Verify separate install identity, source hashes and reproducibility
+        run: python -m unittest discover -s tests -p 'test_r4_package.py' -v
       - uses: actions/upload-artifact@v4
         with:
           name: lta-r4-geometry-calibration-test-rbz
           path: |
             dist/*.rbz
             dist/*.sha256
+            dist/*.manifest.json
           if-no-files-found: error
           retention-days: 30

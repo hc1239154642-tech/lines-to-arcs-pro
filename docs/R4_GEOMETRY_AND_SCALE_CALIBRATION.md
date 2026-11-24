@@ -46,3 +46,11 @@ The current 256px-tile implementation scans source pixels at native resolution. 
 ## R4 CI package
 
 After both Ruby and Python test jobs pass, GitHub Actions builds an isolated TEST RBZ with tools/build_r4_test_rbz.py and uploads the artifact lta-r4-geometry-calibration-test-rbz. It is a test candidate, not a Stable release, and does not replace the Round3 RBZ in releases/.
+
+## R4 安装身份冲突整改（PACK-001）
+
+在 R4 CI 打包复审发现：此前 R4 RBZ 的文件名是 R4，但压缩包内仍使用 Round3 的扩展入口与目录名，直接安装可能覆盖已安装的 Round3。**这一缺陷不是几何算法缺陷，而是打包/运行时身份问题。** 历史 artifacts 不修改，仅供追溯，不再建议安装。
+
+修复：R4 RBZ 运行时独立安装 ID `lines_to_arcs_3_r4_geomscale_test`，独立根入口、loader 路径、扩展版本与工具栏名称。原开发源目录保留 Round3 派生名称便于审查和回退。CI 对每个打包源文件计算源/安装 SHA-256，完整解包回读字节对照、验证 CRC、检测旧安装身份泄漏，并再次构建验证确定性。输出 `.rbz`、`.rbz.sha256`、`.rbz.manifest.json` 三件套。
+
+**注意**：虽然磁盘目录独立，R4 和旧版仍共享 Ruby `LinesToArcs3` 常量；切换扩展时必须禁用旧版并重启 SketchUp，勿同时加载。此项不等于 Windows SketchUp 2026 的实机加载通过。

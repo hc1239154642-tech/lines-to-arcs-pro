@@ -41,7 +41,7 @@
 - **大图读取优化**：Windows BGR(A)/macOS RGB(A) 使用经过 color_at_uv 抽样校验的 ImageRep#data 快速读取；不支持或方向不明确时回退原 API。
 - **文字不丢失门槛**：PDF 可提取文字、DXF 可见 TEXT/MTEXT/DIMENSION 在 A 模式实现前明确拒绝整次几何导入；SVG 可见文字原已拒绝。不能将文字缺失当作成功。\n- **未关闭项**：64,000,000 源像素及 450,000 前景像素安全上限仍在；当前没有宣称完成超大图缩采样。SketchUp 2026 Windows 实机尚未验收。
 
-R4 TEST RBZ 由 GitHub Actions 的 lta-r4-geometry-calibration-test-rbz artifact 生成，不覆盖 releases/ 中的 Round3 历史安装包。下载入口：[R4 分支 CI](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions?query=branch%3Ar4%2Fgeometry-calibration)。
+R4 TEST RBZ 由 GitHub Actions 生成，当前包内安装 ID 为独立的 `lines_to_arcs_3_r4_geomscale_test`，不会复用 Round3 的磁盘扩展路径。较早 R4 artifacts（包内仍为 Round3 身份）已标为历史记录，**不可作为安全安装版使用**。每个新 artifact 附 RBZ、SHA-256 和逐文件 manifest。尽管磁盘路径独立，仍共享 Ruby 常量，切换前禁用旧版本并重启。下载入口：[R4 分支最新 CI](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions?query=branch%3Ar4%2Fgeometry-calibration)。
 
 ## 🧭 三种输入模式
 
