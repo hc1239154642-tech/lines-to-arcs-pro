@@ -134,6 +134,27 @@ def reject_pdf_text_before_import(page,page_num):
     return 0
 
 
+def reject_cropped_pdf_page_before_import(page,page_num):
+    """LTA-011 R6 fail-closed: get_drawings may include content beyond the visible crop.
+
+    PyMuPDF drawing coordinates are in unrotated page space. In a cropped PDF,
+    the returned stroke geometry can extend outside Page.rect and therefore be
+    invisible to the user. No approximate clipping or hidden line truncation.
+    """
+    rect=page.cropbox
+    media=page.mediabox
+    coordinates=(rect.x0,rect.y0,rect.x1,rect.y1,media.x0,media.y0,media.x1,media.y1)
+    if any(not math.isfinite(float(value)) for value in coordinates):
+        raise ValueError(f'PDF page {page_num} invalid CropBox or MediaBox')
+    if any(abs(float(a)-float(b))>1e-5 for a,b in zip(coordinates[:4],coordinates[4:])):
+        raise ValueError(
+            f'LTA-011 PDF page {page_num} has CropBox different from MediaBox; '
+            'visible clipped boundaries cannot yet be reproduced safely. '
+            'Geometry-only import refused before model mutation; export a '
+            'normalized non-cropped vector PDF or use a future verified clipping mode.'
+        )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('pdf')
@@ -154,6 +175,7 @@ def main():
     page = document[args.page - 1]
     if page.rotation != 0:
         raise ValueError('rotated pages are not yet supported by LTA-011 P0; normalize PDF page rotation first')
+    reject_cropped_pdf_page_before_import(page,args.page)
     reject_pdf_text_before_import(page,args.page)
     drawings = page.get_drawings()
     if len(drawings) > MAX_ITEMS: raise ValueError('too many PDF drawing paths')

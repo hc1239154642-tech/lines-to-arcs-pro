@@ -22,6 +22,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_vector_p1_extract.py' -v
       - name: R4 text-preservation rejection regression (P0 and P1)
         run: python -m unittest discover -s tests -p 'test_r4_text_guard.py' -v
+      - name: R6 cropped PDF visible geometry boundary regression
+        run: python -m unittest discover -s tests -p 'test_r6_pdf_page_geometry.py' -v
   ruby-parse:
     runs-on: ubuntu-latest
     steps:
@@ -95,5 +97,25 @@ jobs:
             dist/*_R5_TEST.rbz
             dist/*_R5_TEST.rbz.sha256
             dist/*_R5_TEST.rbz.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+  package-r6-test:
+    if: github.ref == 'refs/heads/r6/vector-geometry-gates'
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Lines To Arcs beta.10 R6 TEST RBZ
+        run: python tools/build_r6_test_rbz.py
+      - name: Verify R6 version, independent extension and SHA-256
+        run: python -m unittest discover -s tests -p 'test_r6_package.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-to-arcs-3.0.0-beta.10-r6-test
+          path: |
+            dist/*_R6_TEST.rbz
+            dist/*_R6_TEST.rbz.sha256
+            dist/*_R6_TEST.rbz.manifest.json
           if-no-files-found: error
           retention-days: 30

@@ -494,7 +494,7 @@ def page_list(txt,limit):
 
 def pdf_extract(source,pages):
     import fitz
-    from pdf_vector_extract import parse_drawing,MAX_PDF_BYTES,reject_pdf_text_before_import
+    from pdf_vector_extract import parse_drawing,MAX_PDF_BYTES,reject_pdf_text_before_import,reject_cropped_pdf_page_before_import
     doc=fitz.open(str(source))
     if doc.needs_pass:raise ValueError('encrypted PDF refused')
     selected=page_list(pages,len(doc))
@@ -505,6 +505,7 @@ def pdf_extract(source,pages):
         if w is None:w,h=float(page.rect.width),float(page.rect.height)
         if abs(float(page.rect.width)-w)>1e-5 or abs(float(page.rect.height)-h)>1e-5:
             raise ValueError('PDF batch requires equal page dimensions; select separate pages')
+        reject_cropped_pdf_page_before_import(page,page_num)
         reject_pdf_text_before_import(page,page_num)
         initial_count=len(strokes)
         for index,drawing in enumerate(page.get_drawings()):
