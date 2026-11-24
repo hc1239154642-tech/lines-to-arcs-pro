@@ -22,8 +22,10 @@
     "independent_reviewer": "NOT_RUN",
     "huge_raster_topology_certification": "BLOCKED",
     "editable_text_import": "NOT_IMPLEMENTED",
-    "individual_junction_decisions": "CI_PENDING",
-    "decisions_bound_to_geometry_revision": "CI_PENDING",
+    "individual_junction_decisions": "GITHUB_CI_PASS",
+    "decisions_bound_to_geometry_revision": "GITHUB_CI_PASS",
     "native_connect_request": "RECORD_ONLY_BLOCK_COMMIT"
-  }
+  },
+  "ci_verified_run": 45308828853,
+  "ci_verified_commit": "1a8291f46c043c273a4fc08b2f83a95f6db26c22"
 }
