@@ -4,8 +4,25 @@ require_relative 'test_r8_p1_preview_mock'
 
 class R82PreviewChoiceIntegrationTest < Minitest::Test
   def setup
-    # Reuse fixture setup without inheriting unrelated R8.1 test methods.
-    R8P1ManualPreviewMockTest.instance_method(:setup).bind(self).call
+    # Independent R8.2 fixture; inherited R8.1 cases keep their own geometry.
+    @source=File.expand_path('../fixtures/p1_layers.svg',__dir__)
+    @data=LinesToArcs3::VectorImportP1Commands.extract(@source)
+    @cal=LinesToArcs3::VectorPaths.calibration(@data,mode: :page_width_mm,page_width_mm:200)
+    @model=FakeModel.new
+    Thread.current[:lta_mock_model]=@model
+    UI.answer=IDYES
+    UI.messages=[]
+    UI.r8_values=[1,'end',2,'start']
+    @records=[
+      {fit:{accepted:false},points:[[0.0,0.0,0.0],[10.0,0.0,0.0]],
+       source_path:0,subpath:0,source_page:1,source_layer:'Contours',
+       source_color_hex:'#ff0000',vector_flatness_bound_mm:0.0},
+      {fit:{accepted:false},points:[[0.0,10.0,0.0],[10.0,10.0,0.0]],
+       source_path:1,subpath:0,source_page:1,source_layer:'Contours',
+       source_color_hex:'#0000ff',vector_flatness_bound_mm:0.0}
+    ]
+    LinesToArcs3::VectorDiagnostics.reset!(source:@source,pages:'1',filters:{layers:[],colors:[]})
+    LinesToArcs3::VectorDiagnostics.extraction!(@data,@cal,@records)
     @records[0][:points]=[[0.0,0.0,0.0],[10.0,10.0,0.0]]
     @records[1][:points]=[[0.0,10.0,0.0],[10.0,0.0,0.0]]
     snap=LinesToArcs3::GeometryIntegrity.snapshot_context(@model.entities,[])
