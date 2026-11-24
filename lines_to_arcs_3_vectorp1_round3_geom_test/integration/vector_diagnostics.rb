@@ -93,6 +93,35 @@ module LinesToArcs3
       mark('preview_ready', strokes: records.length)
     end
 
+    # No source coordinates or absolute paths are exported by topology review.
+    def topology!(analysis, edits: [])
+      return false unless @report
+      issue_list=Array(analysis[:issues]).map do |issue|
+        {'type'=>issue[:type].to_s, 'stroke_a'=>issue[:stroke_a].to_i+1,
+         'stroke_b'=>issue[:stroke_b].to_i+1,
+         'segment_a'=>issue[:segment_a], 'segment_b'=>issue[:segment_b],
+         'gap_mm'=>issue[:distance_mm]}
+      end
+      @report['topology']={
+        'review_complete'=>analysis[:complete]==true,
+        'segment_count'=>analysis[:segment_count],
+        'issue_counts'=>analysis[:counts],
+        'issues'=>issue_list,
+        'separate_groups_not_welded'=>true,
+        'manual_edits'=>Array(edits).map do |e|
+          {'stroke_from'=>e[:stroke_from], 'stroke_to'=>e[:stroke_to],
+           'side_from'=>e[:side_from], 'side_to'=>e[:side_to],
+           'movement_mm'=>e[:movement_mm],
+           'maximum_original_displacement_mm'=>e[:maximum_original_displacement_mm],
+           'refit_model_type'=>e[:refit_model_type],
+           'refit_accepted'=>e[:refit_accepted],
+           'physical_connection_certified'=>false}
+        end
+      }
+      mark('topology_review',segments:analysis[:segment_count],issues:issue_list.size,manual_edits:Array(edits).size)
+      true
+    end
+
     def decision!(index, choice)
       return unless @report
       record = @report['strokes'][index]
