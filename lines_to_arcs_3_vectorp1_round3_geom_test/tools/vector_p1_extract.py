@@ -502,10 +502,12 @@ def pdf_extract(source,pages):
     for order,page_num in enumerate(selected):
         page=doc[page_num-1]
         if page.rotation!=0:raise ValueError('rotated PDF page refused')
+        # Detect real per-page crop before the generic page-size mismatch gate.
+        # Otherwise a cropped second page is rejected with a misleading reason.
+        reject_cropped_pdf_page_before_import(page,page_num)
         if w is None:w,h=float(page.rect.width),float(page.rect.height)
         if abs(float(page.rect.width)-w)>1e-5 or abs(float(page.rect.height)-h)>1e-5:
             raise ValueError('PDF batch requires equal page dimensions; select separate pages')
-        reject_cropped_pdf_page_before_import(page,page_num)
         reject_pdf_text_before_import(page,page_num)
         initial_count=len(strokes)
         for index,drawing in enumerate(page.get_drawings()):

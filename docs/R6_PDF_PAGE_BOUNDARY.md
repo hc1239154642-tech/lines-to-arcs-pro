@@ -24,3 +24,14 @@
 - 第二 Agent 独立审查。
 
 本轮为 beta.10 TEST，不是 Stable；测试类别为生成 PDF 真文件 + Python 提取回归，不能代替 SketchUp Windows 宿主验收。
+
+## 审查记录 R6-CROP-002：最小失败案例和二分定位
+
+- **首次 CI**：run `45300985439`，新专项 6 tests 中 5 通过、1 失败；原有 Python/Ruby 回归通过。
+- **最小反例**：两页 PDF，第 1 页无裁剪（300×300），第 2 页 CropBox=(100,100,200,200)。批量选择 1–2 页。
+- **实际失败**：虽已整体拒绝、不改变模型，但错误消息先提示“PDF batch requires equal page dimensions”，未指明第 2 页实际裁剪问题。属于**诊断检查顺序错误**，不是放宽几何验收门槛或错误导入。
+- **根因**：`pdf_extract` 先比较 `page.rect` 的页面宽高，再执行新增的 CropBox/MediaBox 检查。
+- **修复**：把被选页面 CropBox 防护移至尺寸一致性检查之前；只调整拒绝顺序，不改变任何曲线坐标、Hybrid 公式、端点或 0.10mm 容差。
+- **回归门槛**：必须看到 `page 2` 及 `CropBox different from MediaBox`，且 JSON 输出文件不存在；完整历史 Python、Ruby Mock 和 RBZ 构建再通过。
+
+所有历史失败日志保留在 GitHub Actions；未经修复后 CI 及实机验收不声明 Stable。
