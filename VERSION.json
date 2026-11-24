@@ -9,9 +9,9 @@
   "branch": "r5/precision-certificates",
   "extension_id": "lines_to_arcs_3_r5_precision_test",
   "release_gates": {
-    "math_unit_and_mock": "LOCAL_PURE_RUBY_PASS_CI_PENDING",
-    "rbz_integrity": "CI_PENDING",
-    "github_python_ruby_regression": "CI_PENDING",
+    "math_unit_and_mock": "GITHUB_CI_PASS",
+    "rbz_integrity": "GITHUB_CI_PASS",
+    "github_python_ruby_regression": "GITHUB_CI_PASS",
     "precision_reference_uncertainty": "TEST_IMPLEMENTED",
     "full_physical_error_certification": "NOT_CERTIFIED",
     "windows_sketchup_2026": "NOT_RUN",
@@ -19,5 +19,7 @@
     "independent_reviewer": "NOT_RUN",
     "huge_raster_topology_certification": "BLOCKED",
     "editable_text_import": "NOT_IMPLEMENTED"
-  }
+  },
+  "ci_verified_run": 45300429176,
+  "ci_verified_commit": "3b3b9359017388e99b3e2e8beaf156852664177a"
 }
