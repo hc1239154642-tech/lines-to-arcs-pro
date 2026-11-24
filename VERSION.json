@@ -25,8 +25,10 @@
     "individual_junction_decisions": "GITHUB_CI_PASS_R82_BASELINE",
     "decisions_bound_to_geometry_revision": "CI_PENDING",
     "native_connect_request": "ONE_EXPLICIT_LINEAR_PAIR_ONLY",
-    "native_single_linear_junction": "CI_PENDING",
-    "native_vertex_readback": "CI_MOCK_PENDING_HOST_NOT_RUN",
-    "native_t_junction_split": "CI_MOCK_PENDING_HOST_NOT_RUN"
-  }
+    "native_single_linear_junction": "GITHUB_CI_PASS",
+    "native_vertex_readback": "MOCK_PASS_WINDOWS_HOST_NOT_RUN",
+    "native_t_junction_split": "MOCK_PASS_WINDOWS_HOST_NOT_RUN"
+  },
+  "ci_verified_run": 45309923577,
+  "ci_verified_commit": "f4a4c0f3bb44db2b7cce1c252790c61825cac234"
 }
