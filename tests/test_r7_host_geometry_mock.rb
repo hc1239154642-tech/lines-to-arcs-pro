@@ -113,7 +113,7 @@ class R7HostGeometryStrictMockTest < Minitest::Test
       [:normal,Point.new(0.0,0.0,-1.0)]].each do |attribute,value|
       model,curve=good_model
       curve.public_send(attribute.to_s+'=',value)
-      assert_raises(RuntimeError){Gate.verify!(model)},attribute.to_s
+      assert_raises(RuntimeError) { Gate.verify!(model) }
     end
   end
 
