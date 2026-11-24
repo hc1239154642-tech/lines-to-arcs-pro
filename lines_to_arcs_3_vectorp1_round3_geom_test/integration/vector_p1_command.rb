@@ -324,6 +324,7 @@ module LinesToArcs3
       topology_selected=TopologyReview.analyze(selected.map(&:first))
       @topology=topology_selected
       @data['manual_topology_edits']=@review.edits_for_export
+      requests=@junctions.connect_requests
       @data['topology_review']={
         segment_count:topology_selected[:segment_count],
         counts:topology_selected[:counts],
@@ -343,7 +344,6 @@ module LinesToArcs3
         end
       end
       @draw=selected.map { |_,index|old_draw[index] }
-      requests=@junctions.connect_requests
       if requests.any?
         raise 'R8.3 TEST currently supports exactly ONE approved native junction per import' unless requests.length==1
         request=requests.first
