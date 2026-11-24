@@ -160,7 +160,7 @@ module LinesToArcs3
               next if seen_end[[i,j]]
               seen_end[[i,j]]=true
               d=length(e[:p],ends[j][:p])
-              next unless d<=gap_mm+EPS
+              next unless d<=gap_mm
               type=d<=EPS ? :aligned_endpoints_not_welded : :endpoint_gap
               issue!(issues,type,e[:stroke],ends[j][:stroke],distance_mm:d)
             end

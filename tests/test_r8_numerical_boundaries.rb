@@ -16,7 +16,7 @@ class R8NumericalBoundaryReviewTest < Minitest::Test
     inside=stroke([10.09999999,0],[20,0])
     outside=stroke([10.10000001,0],[20,0])
     assert_equal 1,T.analyze([a,inside])[:counts]['endpoint_gap']
-    assert_nil T.analyze([a,outside])[:counts]['endpoint_gap']
+    assert_equal 0,T.analyze([a,outside])[:counts]['endpoint_gap']
   end
 
   def test_translation_does_not_alter_crossing_classification
