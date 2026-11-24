@@ -9,10 +9,10 @@
   "branch": "r7/sketchup-host-acceptance",
   "extension_id": "lines_to_arcs_3_r7_hostgate_test",
   "release_gates": {
-    "ruby_mock_strict_arc_and_failure_injection": "CI_PENDING",
-    "geometry_math_and_vector_regression": "CI_PENDING",
-    "rbz_source_readback_and_checksum": "CI_PENDING",
-    "host_gate_script_prepared": "SIX_STAGE_BLANK_MODEL_BASELINE_TEST_ONLY",
+    "ruby_mock_strict_arc_and_failure_injection": "GITHUB_CI_PASS",
+    "geometry_math_and_vector_regression": "GITHUB_CI_PASS",
+    "rbz_source_readback_and_checksum": "GITHUB_CI_PASS",
+    "host_gate_script_prepared": "SIX_STAGE_READY_HOST_NOT_RUN",
     "windows_sketchup_2026": "NOT_RUN",
     "native_arccurve_truth": "NOT_RUN",
     "undo_redo": "NOT_RUN",
@@ -21,6 +21,6 @@
     "editable_text_import": "NOT_IMPLEMENTED",
     "huge_raster_topology_certification": "BLOCKED"
   },
-  "ci_verified_run": 45301173032,
-  "ci_verified_commit": "c1cc226670424a0797be47a5bcdf44f33b5f7cca"
+  "ci_verified_run": 45303628835,
+  "ci_verified_commit": "4ac8bf990223d1b9a4c66543ad010625f5ea2629"
 }
