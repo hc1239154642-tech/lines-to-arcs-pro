@@ -56,6 +56,9 @@ class R7HostGeometryStrictMockTest < Minitest::Test
       @active_path=[]
     end
     def valid?;true;end
+    def materials; @materials ||= []; end
+    def layers; @layers ||= []; end
+    def definitions; @definitions ||= []; end
   end
   def to_inches(x,y)
     Point.new(x/25.4,y/25.4,0.0)
@@ -154,6 +157,31 @@ class R7HostGeometryStrictMockTest < Minitest::Test
     model,curve,edges,line,root=good_model
     root.attributes[[Gate::DICT,'physical_total_error_certified']]=true
     assert_raises(RuntimeError){Gate.verify!(model)}
+  end
+
+  class NamedItem
+    attr_reader :name
+    def initialize(name); @name=name; end
+  end
+  class FakeLayer < NamedItem
+    def initialize(name,visible=true); super(name); @visible=visible; end
+    def visible?; @visible; end
+  end
+
+  def test_blank_inventory_detects_hidden_layer_material_and_definition_mutations
+    model=good_model.first
+    model.entities.to_a.clear
+    model.layers << FakeLayer.new('Layer0',true)
+    before=LTAR7HostAcceptance.baseline_inventory(model)
+    assert_equal 0,before['root_entity_count']
+    model.materials << NamedItem.new('Unexpected Material')
+    refute_equal before,LTAR7HostAcceptance.baseline_inventory(model)
+    model.materials.clear
+    model.layers << FakeLayer.new('Hidden Imported Tag',false)
+    refute_equal before,LTAR7HostAcceptance.baseline_inventory(model)
+    model.layers.pop
+    model.definitions << NamedItem.new('Orphan Definition')
+    refute_equal before,LTAR7HostAcceptance.baseline_inventory(model)
   end
 
   def test_manually_unverified_stage_cannot_be_marked_pass

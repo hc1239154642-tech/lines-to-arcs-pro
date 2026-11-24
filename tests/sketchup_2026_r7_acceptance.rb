@@ -12,7 +12,7 @@ module LTAR7HostAcceptance
 
   def state
     @state ||= { 'schema' => 'lta-r7-sketchup-2026-host-v1',
-                 'version' => '3.0.0-beta.11-r7-test.1',
+                 'version' => '3.0.0-beta.11-r7-test.2',
                  'host_gate' => 'NOT_RUN',
                  'manual_steps' => [], 'stages' => {} }
   end
@@ -44,6 +44,35 @@ module LTAR7HostAcceptance
             'R7 certification requires WINDOWS SketchUp 2026, not Ruby Mock/macOS')
   end
 
+  def baseline_inventory(model)
+    {
+      'root_entity_count' => model.entities.to_a.length,
+      'materials' => model.materials.map { |m| m.name.to_s }.sort,
+      'layers' => model.layers.map { |layer| [layer.name.to_s, layer.visible? == true] }.sort,
+      'definitions' => model.definitions.map { |d| d.name.to_s }.sort
+    }
+  end
+
+  def capture_blank!(expected_skp_path:, expected_pdf_path:)
+    host_only!
+    assert!(state['stages'].empty?, 'capture a fresh blank test model before import')
+    assert!(File.file?(expected_skp_path), 'blank test SKP must already be saved')
+    assert!(File.file?(expected_pdf_path), 'source fixture PDF missing')
+    assert!(File.basename(expected_pdf_path) == 'vector_known_circle.pdf', 'wrong source fixture')
+    model = current_model!(expected_skp_path)
+    assert!(model.active_entities == model.entities && (model.active_path || []).empty?,
+            'test model is not at root editing context')
+    @baseline = baseline_inventory(model)
+    assert!(@baseline['root_entity_count'] == 0,
+            'R7 baseline must be a BLANK test model, not a production document')
+    @original_skp = normalized(expected_skp_path)
+    @expected_pdf_sha256 = Digest::SHA256.file(expected_pdf_path).hexdigest
+    state['input_pdf_sha256'] = @expected_pdf_sha256
+    state['test_skp_basename'] = File.basename(expected_skp_path)
+    state['baseline_inventory'] = @baseline
+    record!('blank_model_baseline', @baseline)
+  end
+
   def record!(phase, signature = nil)
     state['stages'][phase] = {
       'passed' => true, 'utc' => Time.now.utc.iso8601,
@@ -55,21 +84,18 @@ module LTAR7HostAcceptance
 
   def verify_import!(expected_skp_path:, expected_pdf_path:)
     host_only!
-    assert!(File.file?(expected_skp_path), 'test model SKP path must exist')
-    assert!(File.file?(expected_pdf_path), 'fixture PDF path must exist')
-    assert!(File.basename(expected_pdf_path) == 'vector_known_circle.pdf',
-            'expected vector_known_circle.pdf')
-    model = current_model!(expected_skp_path)
-    assert!(state['stages'].empty?, 'session already started; use a fresh SketchUp instance')
+    assert!(state['stages'].key?('blank_model_baseline'), 'capture blank model BEFORE importing fixture PDF')
+    assert!(!state['stages'].key?('import_and_native_arccurve'), 'import already checked')
+    model = current_model!(@original_skp)
+    assert!(normalized(expected_skp_path) == @original_skp, 'unexpected test model path')
+    assert!(File.file?(expected_pdf_path) && File.basename(expected_pdf_path) == 'vector_known_circle.pdf',
+            'fixture PDF missing or wrong filename')
     signature = LinesToArcs3::R7HostGeometry.verify!(model)
     source_sha = Digest::SHA256.file(expected_pdf_path).hexdigest
     assert!(signature['source_sha256_metadata'] == source_sha,
             'imported source SHA-256 differs from actual fixture PDF')
-    @original_skp = normalized(expected_skp_path)
-    @expected_pdf_sha256 = source_sha
+    assert!(source_sha == @expected_pdf_sha256, 'fixture PDF changed after blank baseline capture')
     @signature = signature
-    state['input_pdf_sha256'] = source_sha
-    state['test_skp_basename'] = File.basename(expected_skp_path)
     record!('import_and_native_arccurve', signature)
   end
 
@@ -77,11 +103,13 @@ module LTAR7HostAcceptance
     assert!(state['stages'].key?('import_and_native_arccurve'), 'verify import first')
     assert!(!state['stages'].key?('undo'), 'undo already verified')
     model = current_model!(@original_skp)
-    assert!(model.active_entities.equal?(model.entities) && (model.active_path || []).empty?,
+    assert!(model.active_entities == model.entities && (model.active_path || []).empty?,
             'wrong editing context')
     assert!(model.entities.to_a.empty?,
             'Undo must restore EXACTLY blank model root; no new or leftover entities')
-    record!('undo')
+    assert!(baseline_inventory(model) == @baseline,
+            'Undo left behind or changed model materials, layers or component definitions')
+    record!('undo', @baseline)
   end
 
   def verify_redo!
@@ -130,7 +158,7 @@ module LTAR7HostAcceptance
   end
 
   def export_evidence!(json_path:)
-    required = %w[import_and_native_arccurve undo redo save_copy save_reopen]
+    required = %w[blank_model_baseline import_and_native_arccurve undo redo save_copy save_reopen]
     assert!(required.all? { |s| state['stages'].dig(s, 'passed') == true },
             'cannot export a HOST PASS without all five actual stages')
     assert!(json_path.to_s.downcase.end_with?('.json'), 'evidence filename must end .json')
@@ -139,8 +167,9 @@ module LTAR7HostAcceptance
     state['host_gate'] = 'PASS_IN_WINDOWS_SKETCHUP_2026_CANDIDATE_FOR_INDEPENDENT_REVIEW'
     state['manual_steps'] = [
       'User installed R7 TEST in SketchUp 2026 Windows, disabled older versions',
-      'Imported exact known circle and line PDF into an initially blank saved test SKP',
-      'Clicked SketchUp Edit > Undo and verified absence of root entities',
+      'Captured original blank test model layer, material and definition baseline',
+      'Imported exact known circle and line PDF into the captured blank test SKP',
+      'Clicked SketchUp Edit > Undo and verified root, layers, materials, definitions restored',
       'Clicked SketchUp Edit > Redo and verified semantic geometry equality',
       'Used Model#save_copy into a NEW separate SKP then opened that copy',
       'Verified reopened original ArcCurve radius, center, normal, edges and source SHA'
@@ -159,12 +188,16 @@ end
 
 # EXPLICIT sequential manual console calls (no automatic UI clicks):
 # 1. load 'C:/tests/sketchup_2026_r7_acceptance.rb'
-# 2. LTAR7HostAcceptance.verify_import!(
+# 2. LTAR7HostAcceptance.capture_blank!(
 #      expected_skp_path:'C:/LTA_R7/blank_test.skp',
 #      expected_pdf_path:'C:/LTA_R7/vector_known_circle.pdf')
-# 3. In SketchUp: Edit > Undo, then LTAR7HostAcceptance.verify_undo!
-# 4. In SketchUp: Edit > Redo, then LTAR7HostAcceptance.verify_redo!
-# 5. LTAR7HostAcceptance.save_copy!(output_skp_path:'C:/LTA_R7/roundtrip_copy.skp')
-# 6. File > Open > roundtrip_copy.skp, then
+#    Then import the fixture PDF at page-width 200 mm into this blank test SKP.
+# 3. LTAR7HostAcceptance.verify_import!(
+#      expected_skp_path:'C:/LTA_R7/blank_test.skp',
+#      expected_pdf_path:'C:/LTA_R7/vector_known_circle.pdf')
+# 4. In SketchUp: Edit > Undo, then LTAR7HostAcceptance.verify_undo!
+# 5. In SketchUp: Edit > Redo, then LTAR7HostAcceptance.verify_redo!
+# 6. LTAR7HostAcceptance.save_copy!(output_skp_path:'C:/LTA_R7/roundtrip_copy.skp')
+# 7. File > Open > roundtrip_copy.skp, then
 #    LTAR7HostAcceptance.verify_reopened!(expected_copy_path:'C:/LTA_R7/roundtrip_copy.skp')
-# 7. LTAR7HostAcceptance.export_evidence!(json_path:'C:/LTA_R7/R7_host_evidence.json')
+# 8. LTAR7HostAcceptance.export_evidence!(json_path:'C:/LTA_R7/R7_host_evidence.json')

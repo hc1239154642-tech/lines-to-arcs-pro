@@ -36,7 +36,7 @@ module LinesToArcs3
 
     def check_root!(model)
       assert!(model && model.valid?, 'no valid SketchUp model')
-      assert!(model.active_entities.equal?(model.entities), 'must return to model root')
+      assert!(model.active_entities == model.entities, 'must return to model root')
       assert!((model.active_path || []).empty?, 'active edit context not root')
       all = model.entities.to_a
       assert!(all.length == 1, "exactly one root output Group required; got #{all.length} entities")

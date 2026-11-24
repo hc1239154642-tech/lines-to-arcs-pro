@@ -19,7 +19,7 @@ ID='lines_to_arcs_3_r7_hostgate_test'
 
 class R7PackageTest(unittest.TestCase):
     def test_strict_install_identity_not_previous_version(self):
-        self.assertEqual('3.0.0-beta.11-r7-test.1',VERSION['full_version'])
+        self.assertEqual('3.0.0-beta.11-r7-test.2',VERSION['full_version'])
         self.assertEqual(ID,VERSION['extension_id'])
         with zipfile.ZipFile(PACKAGE) as z:
             names=z.namelist()

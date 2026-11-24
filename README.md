@@ -33,7 +33,7 @@
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
-**R7 开发候选：Lines To Arcs 3.0.0-beta.11-r7-test.1（TEST，实机未验收）**；beta.8、beta.9、beta.10 保留于各自分支。
+**R7 开发候选：Lines To Arcs 3.0.0-beta.11-r7-test.2（TEST，实机未验收）**；beta.8、beta.9、beta.10 保留于各自分支。
 
 **R7 宿主验收**：下载 beta.11 CI artifact 后，使用其中的 `tests/sketchup_2026_r7_acceptance.rb` 和 `tests/r7_host_geometry.rb`，按 [分阶段验收说明](docs/R7_HOST_ACCEPTANCE.md) 核对真实 `ArcCurve`、Undo/Redo、独立保存副本和重新打开；Mock 通过不能取代实机证据。。版本与发布门槛见 [VERSION.json](VERSION.json) 和 [版本迭代记录](docs/VERSION_HISTORY.md)。
 
