@@ -13,6 +13,7 @@
 | **3.0.0-beta.11-r7-test.2** | **R7** | 严格原生 ArcCurve 样件真值判定；Undo/Redo、保存副本与重开分阶段验收脚本；故障注入 | **TEST / HOST NOT_RUN** |
 | **3.0.0-beta.12-r8-test.1** | **R8** | 交叉/T 字/重叠/端点间隙诊断，J 端点对齐、U 撤销、再拟合并合并误差预算 | **TEST / HOST NOT_RUN** |
 | **3.0.0-beta.12-r8-test.2** | **R8.2** | 逐交叉点编号、显式保留独立/请求连接、撤销、几何变化选择失效、日志持久化；原生连接暂拒绝 | **TEST / HOST NOT_RUN** |
+| **3.0.0-beta.12-r8-test.3** | **R8.3** | 仅对单个人工确认的线性交叉/T 字/共端点进行同一 Entities 原生重建、分割、shared Vertex 回读；不支持多交点或原生圆弧拆分 | **TEST / HOST NOT_RUN** |
 | 3.0.0-beta.13-r9-test.1 | R9（后续） | LTA-012 A 原生可编辑文字 | **PLANNED** |
 | 3.0.0-beta.14-r10-test.1 | R10（后续） | LTA-012 B 文字轮廓独立转换 | **PLANNED** |
 

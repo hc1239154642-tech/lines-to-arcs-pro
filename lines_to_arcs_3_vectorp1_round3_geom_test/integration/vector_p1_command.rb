@@ -8,6 +8,7 @@ require 'tmpdir'
 require_relative 'vector_pdf_command'
 require_relative '../lib/lines_to_arcs3/topology_review_session'
 require_relative '../lib/lines_to_arcs3/junction_decisions'
+require_relative '../lib/lines_to_arcs3/r83_native_topology'
 require_relative 'vector_diagnostics'
 
 module LinesToArcs3
@@ -285,7 +286,7 @@ module LinesToArcs3
         "Ignored DXF non-text points: #{@data['ignored_non_curve_entities'] || {}}. " \
         "R8.2 topology event counts: #{@topology[:counts]}. " \
         "Human-reviewed issues: #{@data['junction_reviewed_count'] || 0}. " \
-        "All CONNECT requests are BLOCKED from commit until R8.3.\n" \
+        "R8.3 CONNECT requires ONE eligible linear junction, exact same planar context, and real Vertex readback.\n" \
         "Manual endpoint alignments: #{@review.edits.size}; error-budget recertification mandatory.\n" \
         "Source geometric/physical accuracy NOT certified.\n" \
         "Create one independent group with separately grouped strokes?"
@@ -312,7 +313,7 @@ module LinesToArcs3
       end
       included=@junctions.validate!(
         excluded_indices:@excluded.select { |_i, value| value }.keys,
-        allow_native_connections:false
+        allow_native_connections:true
       )
       @data['junction_decisions']=@junctions.snapshot
       @data['junction_reviewed_count']=included.count { |item| item[:choice]!=:undecided }
@@ -327,6 +328,8 @@ module LinesToArcs3
         segment_count:topology_selected[:segment_count],
         counts:topology_selected[:counts],
         separate_groups_not_welded:true,
+        native_requested_junctions:requests.length,
+        selected_native_connection_limited_to_one_approved_linear_pair:true,
         manual_recertified: @review.edits.all? { |edit| edit[:physical_connection_certified] == false },
         human_acknowledgement_required:topology_selected[:requires_explicit_review]
       }
@@ -340,6 +343,27 @@ module LinesToArcs3
         end
       end
       @draw=selected.map { |_,index|old_draw[index] }
+      requests=@junctions.connect_requests
+      if requests.any?
+        raise 'R8.3 TEST currently supports exactly ONE approved native junction per import' unless requests.length==1
+        request=requests.first
+        selected_original_indices=selected.map(&:last)
+        indices=selected_original_indices.each_with_index.to_h
+        assert_pair=[indices[request[:stroke_a]],indices[request[:stroke_b]]]
+        raise 'R8.3 connect selection references excluded stroke' if assert_pair.any?(&:nil?)
+        selected_issues=@junctions.all.filter_map do |item|
+          next if indices[item[:stroke_a]].nil? || indices[item[:stroke_b]].nil?
+          item.merge(stroke_a:indices[item[:stroke_a]],
+                     stroke_b:indices[item[:stroke_b]])
+        end
+        selected_request=request.merge(stroke_a:assert_pair[0],stroke_b:assert_pair[1])
+        @data['native_weld_plan']=R83NativeTopology.prepare(
+          @records,selected_request,other_issues:selected_issues)
+        @data['native_requested_junction_id']=request[:id]
+      else
+        @data.delete('native_weld_plan')
+        @data.delete('native_requested_junction_id')
+      end
       # For audit, exclusions are explicit and always preserved as metadata.
       @data['manual_exclusions']=@excluded.keys.sort.map { |i| {index:i+1,path:old_records[i][:source_path],page:old_records[i][:source_page]} }
       result=super

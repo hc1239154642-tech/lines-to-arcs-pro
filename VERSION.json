@@ -2,12 +2,12 @@
   "schema": "lta-version-v1",
   "product": "Lines To Arcs",
   "version": "3.0.0-beta.12",
-  "iteration": "R8.TEST.2",
-  "full_version": "3.0.0-beta.12-r8-test.2",
+  "iteration": "R8.TEST.3",
+  "full_version": "3.0.0-beta.12-r8-test.3",
   "status": "TEST_ONLY",
   "baseline": "3.0.0-beta.7",
-  "branch": "r8.2/junction-decisions",
-  "extension_id": "lines_to_arcs_3_r82_junctions_test",
+  "branch": "r8.3/native-vertex-junction",
+  "extension_id": "lines_to_arcs_3_r83_nativejunction_test",
   "release_gates": {
     "ruby_topology_detection": "GITHUB_CI_PASS",
     "manual_endpoint_alignment_and_undo": "GITHUB_CI_PASS",
@@ -15,15 +15,18 @@
     "python_vector_regression": "GITHUB_CI_PASS",
     "ruby_prior_regression": "GITHUB_CI_PASS",
     "rbz_source_hash_and_isolated_identity": "GITHUB_CI_PASS",
-    "full_native_topological_weld": "NOT_IMPLEMENTED",
+    "full_native_topological_weld": "PARTIAL_SINGLE_JUNCTION_ONLY",
     "junction_semantic_decision": "HUMAN_CONFIRMATION_ONLY",
     "windows_sketchup_2026": "NOT_RUN",
     "native_arc_save_reopen_undo": "NOT_RUN",
     "independent_reviewer": "NOT_RUN",
     "huge_raster_topology_certification": "BLOCKED",
     "editable_text_import": "NOT_IMPLEMENTED",
-    "individual_junction_decisions": "CI_PENDING",
+    "individual_junction_decisions": "GITHUB_CI_PASS_R82_BASELINE",
     "decisions_bound_to_geometry_revision": "CI_PENDING",
-    "native_connect_request": "RECORD_ONLY_BLOCK_COMMIT"
+    "native_connect_request": "ONE_EXPLICIT_LINEAR_PAIR_ONLY",
+    "native_single_linear_junction": "CI_PENDING",
+    "native_vertex_readback": "CI_MOCK_PENDING_HOST_NOT_RUN",
+    "native_t_junction_split": "CI_MOCK_PENDING_HOST_NOT_RUN"
   }
 }

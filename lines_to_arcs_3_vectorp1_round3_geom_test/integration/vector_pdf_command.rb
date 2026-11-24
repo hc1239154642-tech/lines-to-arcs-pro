@@ -8,6 +8,7 @@ require 'open3'
 require 'tmpdir'
 require_relative '../lib/lines_to_arcs3/vector_paths'
 require_relative '../lib/lines_to_arcs3/precision_certificate'
+require_relative '../lib/lines_to_arcs3/r83_native_topology'
 require_relative 'sketchup_builder'
 require_relative 'geometry_integrity'
 
@@ -219,7 +220,10 @@ module LinesToArcs3
         group.set_attribute(dict,'physical_total_error_certified',false)
         group.set_attribute(dict,'skipped_fill_only_path_count',@data['skipped_fill_only_paths'])
         generated=0
+        native_weld_plan=@data['native_weld_plan']
+        welded_source_ids=native_weld_plan ? native_weld_plan.fetch(:connected_source_indices) : []
         @records.each_with_index do |r,i|
+          next if welded_source_ids.include?(i) # rebuilt together in ONE SketchUp Entities context
           stroke=group.entities.add_group
           fit=r[:fit]
           native=fit[:accepted]
@@ -275,6 +279,20 @@ module LinesToArcs3
               (certificate['known_combined_gate_passed'] ? 'PASS' : 'FAIL'))
           stroke.set_attribute(dict,'source_drawing_physical_accuracy_certified',false)
           generated+=created.size
+        end
+        if native_weld_plan
+          shared,evidence=R83NativeTopology.write!(group.entities,native_weld_plan)
+          generated+=evidence[:edge_count]
+          group.set_attribute(dict,'native_selected_junction_verified',true)
+          group.set_attribute(dict,'native_selected_junction_readback_json',JSON.generate(evidence))
+          group.set_attribute(dict,'native_connected_stroke_indices_json',
+                              JSON.generate(native_weld_plan[:connected_source_indices].map { |i| i+1 }))
+          group.set_attribute(dict,'native_join_geometry_bound_mm',
+             native_weld_plan[:connected_source_indices].map do |i|
+               r=@records.fetch(i)
+               r.fetch(:vector_flatness_bound_mm)+r.fetch(:manual_topology_displacement_mm,0.0)+
+                 native_weld_plan.fetch(:maximum_numeric_shift_mm)+R83NativeTopology::POINT_EPS_MM
+             end.max)
         end
         raise 'no geometry generated' if generated==0
         verify_root_after!(group)

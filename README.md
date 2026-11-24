@@ -33,6 +33,8 @@
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
+**最新 R8.3 开发候选：Lines To Arcs 3.0.0-beta.12-r8-test.3（TEST，Windows 实机未验收）**。R8.2 逐交叉点关系判定及 R8.1 历史版本均保留在独立分支。C 连接请求在当前版本仅对**单个已确认的线性交叉/T 字/精确共端点**尝试原生 Vertex 重建；成功必须回读同一 Vertex 和分支度。圆弧拆分、多交点和闭合路径仍明确拒绝。[R8.3 原生重建及实机验收说明](docs/R83_NATIVE_JUNCTION.md)。
+
 **R8 开发候选：Lines To Arcs 3.0.0-beta.12-r8-test.1（TEST，实机未验收）**；beta.7 基线和 beta.8–beta.11 历史分支保持不变。
 
 **R8 拓扑修正**：矢量预览内 J 输入源/目标路径端点，U 撤销、T 查看交叉/T 字/重叠/端点间隙，L 导出脱敏日志。修正后重新拟合，移动误差计入 0.10mm 总预算；不同群组的对齐端点不等于实体焊接。[R8 验收说明](docs/R8_TOPOLOGY_REVIEW.md)。

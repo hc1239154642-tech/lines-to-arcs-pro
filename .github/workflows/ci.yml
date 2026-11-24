@@ -64,6 +64,8 @@ jobs:
         run: ruby tests/test_r82_junction_decisions.rb
       - name: R8.2 preview key input and transaction Mock
         run: ruby tests/test_r82_preview_mock.rb
+      - name: R8.3 native junction plan, Vertex identity and T split Mock
+        run: ruby tests/test_r83_native_topology.rb
       - name: Full prior Ruby loader, math, transaction & mock regression
         shell: bash
         run: |
@@ -194,5 +196,27 @@ jobs:
             dist/*_R82_TEST.rbz.sha256
             dist/*_R82_TEST.rbz.manifest.json
             docs/R82_JUNCTION_DECISIONS.md
+          if-no-files-found: error
+          retention-days: 30
+
+  package-r83-test:
+    if: github.ref == 'refs/heads/r8.3/native-vertex-junction'
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build beta.12 R8.3 TEST RBZ
+        run: python tools/build_r83_test_rbz.py
+      - name: Verify R8.3 package identity and source bytes
+        run: python -m unittest discover -s tests -p 'test_r83_package.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-to-arcs-3.0.0-beta.12-r8-test.3
+          path: |
+            dist/*_R83_TEST.rbz
+            dist/*_R83_TEST.rbz.sha256
+            dist/*_R83_TEST.rbz.manifest.json
+            docs/R83_NATIVE_JUNCTION.md
+            tests/sketchup_2026_r83_native_gate.rb
           if-no-files-found: error
           retention-days: 30
