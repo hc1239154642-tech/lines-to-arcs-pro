@@ -17,7 +17,11 @@ TARGET_NAME = "lines_to_arcs_3_r4_geomscale_test"
 SOURCE_DIR = ROOT / SOURCE_NAME
 SOURCE_ENTRY = ROOT / (SOURCE_NAME + ".rb")
 DIST = ROOT / "dist"
-PACKAGE = DIST / "Lines_To_Arcs_3.0.0-beta.7_LTA011_R4_GeometryCalibration_TEST.rbz"
+VERSION = json.loads((ROOT / "VERSION.json").read_text(encoding="utf-8"))
+assert VERSION["status"] == "TEST_ONLY"
+assert VERSION["extension_id"] == TARGET_NAME
+assert VERSION["baseline"] == "3.0.0-beta.7"
+PACKAGE = DIST / ("Lines_To_Arcs_" + VERSION["version"] + "_R4_TEST.rbz")
 SHA_FILE = Path(str(PACKAGE) + ".sha256")
 MANIFEST = Path(str(PACKAGE) + ".manifest.json")
 
@@ -46,7 +50,7 @@ def transform_entry(payload):
             raise ValueError("R4 package identity transform requires exactly one " + token)
     text = text.replace(old_name, "Lines To Arcs 3.0 R4 Geometry + Scale TEST")
     text = text.replace(old_loader, TARGET_NAME + "/loader")
-    text = text.replace(old_version, "3.0.0-beta.7-lta011-r4-geomscale-test.1")
+    text = text.replace(old_version, VERSION["full_version"])
     text = text.replace(
         "LTA-011 P1 geometry transform and boundary guards, separate TEST candidate; real SketchUp host unverified.",
         "R4 vector geometry, scale and text-loss safety guards; TEST only; SketchUp 2026 host unverified."
@@ -120,7 +124,7 @@ def main():
         if TARGET_NAME + ".rb" not in names or TARGET_NAME + "/loader.rb" not in names:
             raise ValueError("R4 RBZ has no independent extension entry and loader")
         root_text = archive.read(TARGET_NAME + ".rb").decode("utf-8")
-        if TARGET_NAME + "/loader" not in root_text or "r4-geomscale-test.1" not in root_text:
+        if TARGET_NAME + "/loader" not in root_text or VERSION["full_version"] not in root_text:
             raise ValueError("R4 loader/version identity was not rewritten")
         if any(n.startswith(("tests/", "docs/", "audit_logs/", "immutable_baselines/")) for n in names):
             raise ValueError("RBZ includes development files")
@@ -132,7 +136,10 @@ def main():
         "source_git_sha": os.environ.get("GITHUB_SHA", "LOCAL_UNVERIFIED"),
         "source_extension_id": SOURCE_NAME,
         "installed_extension_id": TARGET_NAME,
-        "installed_version": "3.0.0-beta.7-lta011-r4-geomscale-test.1",
+        "installed_version": VERSION["full_version"],
+        "core_version": VERSION["version"],
+        "iteration": VERSION["iteration"],
+        "release_gates": VERSION["release_gates"],
         "rbz_file": PACKAGE.name,
         "rbz_sha256": digest,
         "total_file_count": len(evidence),

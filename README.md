@@ -33,6 +33,8 @@
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
+**当前候选版本：Lines To Arcs 3.0.0-beta.8-r4-test.1（TEST，不是 Stable）**。版本与发布门槛见 [VERSION.json](VERSION.json) 和 [版本迭代记录](docs/VERSION_HISTORY.md)。
+
 ### R4 当前开发状态（独立 TEST 分支）
 
 - **纸张标定**：A0–A5 横/竖版及自定义尺寸；X/Y 比例差超过 0.5% 明确拒绝，不做非等比拉伸。

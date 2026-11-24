@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "tools" / "build_r4_test_rbz.py"
 DIST = ROOT / "dist"
-PACKAGE = DIST / "Lines_To_Arcs_3.0.0-beta.7_LTA011_R4_GeometryCalibration_TEST.rbz"
+VERSION = json.loads((ROOT / "VERSION.json").read_text(encoding="utf-8"))
+PACKAGE = DIST / ("Lines_To_Arcs_" + VERSION["version"] + "_R4_TEST.rbz")
 MANIFEST = Path(str(PACKAGE) + ".manifest.json")
 ORIGINAL_ID = "lines_to_arcs_3_vectorp1_round3_geom_test"
 R4_ID = "lines_to_arcs_3_r4_geomscale_test"
@@ -27,7 +28,7 @@ class IsolatedR4PackageTest(unittest.TestCase):
             root = z.read(R4_ID + ".rb").decode("utf-8")
             self.assertIn("SketchupExtension.new('Lines To Arcs 3.0 R4 Geometry + Scale TEST'", root)
             self.assertIn(R4_ID + "/loader", root)
-            self.assertIn("r4-geomscale-test.1", root)
+            self.assertIn(VERSION["full_version"], root)
             loader = z.read(R4_ID + "/loader.rb").decode("utf-8")
             self.assertIn("Lines To Arcs 3 R4 Geometry + Scale TEST", loader)
 
@@ -37,6 +38,9 @@ class IsolatedR4PackageTest(unittest.TestCase):
         self.assertEqual(data["source_extension_id"], ORIGINAL_ID)
         self.assertEqual(data["status"], "TEST_ONLY_NOT_SKETCHUP_HOST_CERTIFIED")
         self.assertEqual(data["host_acceptance"], "NOT_RUN")
+        self.assertEqual(data["installed_version"], VERSION["full_version"])
+        self.assertEqual(data["core_version"], VERSION["version"])
+        self.assertEqual(data["release_gates"]["windows_sketchup_2026"], "NOT_RUN")
         self.assertEqual(data["rbz_sha256"], hashlib.sha256(PACKAGE.read_bytes()).hexdigest())
         with zipfile.ZipFile(PACKAGE) as z:
             self.assertEqual(set(z.namelist()), {f["installed"] for f in data["files"]})
