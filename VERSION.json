@@ -1,26 +1,26 @@
 {
   "schema": "lta-version-v1",
   "product": "Lines To Arcs",
-  "version": "3.0.0-beta.11",
-  "iteration": "R7.TEST.2",
-  "full_version": "3.0.0-beta.11-r7-test.2",
+  "version": "3.0.0-beta.12",
+  "iteration": "R8.TEST.1",
+  "full_version": "3.0.0-beta.12-r8-test.1",
   "status": "TEST_ONLY",
   "baseline": "3.0.0-beta.7",
-  "branch": "r7/sketchup-host-acceptance",
-  "extension_id": "lines_to_arcs_3_r7_hostgate_test",
+  "branch": "r8/topology-manual-review",
+  "extension_id": "lines_to_arcs_3_r8_topology_test",
   "release_gates": {
-    "ruby_mock_strict_arc_and_failure_injection": "GITHUB_CI_PASS",
-    "geometry_math_and_vector_regression": "GITHUB_CI_PASS",
-    "rbz_source_readback_and_checksum": "GITHUB_CI_PASS",
-    "host_gate_script_prepared": "SIX_STAGE_READY_HOST_NOT_RUN",
+    "ruby_topology_detection": "CI_PENDING",
+    "manual_endpoint_alignment_and_undo": "CI_PENDING",
+    "post_edit_error_recertification": "CI_PENDING",
+    "python_vector_regression": "CI_PENDING",
+    "ruby_prior_regression": "CI_PENDING",
+    "rbz_source_hash_and_isolated_identity": "CI_PENDING",
+    "full_native_topological_weld": "NOT_IMPLEMENTED",
+    "junction_semantic_decision": "HUMAN_CONFIRMATION_ONLY",
     "windows_sketchup_2026": "NOT_RUN",
-    "native_arccurve_truth": "NOT_RUN",
-    "undo_redo": "NOT_RUN",
-    "save_reopen": "NOT_RUN",
+    "native_arc_save_reopen_undo": "NOT_RUN",
     "independent_reviewer": "NOT_RUN",
-    "editable_text_import": "NOT_IMPLEMENTED",
-    "huge_raster_topology_certification": "BLOCKED"
-  },
-  "ci_verified_run": 45303628835,
-  "ci_verified_commit": "4ac8bf990223d1b9a4c66543ad010625f5ea2629"
+    "huge_raster_topology_certification": "BLOCKED",
+    "editable_text_import": "NOT_IMPLEMENTED"
+  }
 }

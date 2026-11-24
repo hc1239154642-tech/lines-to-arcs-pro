@@ -6,6 +6,7 @@ require 'digest'
 require 'open3'
 require 'tmpdir'
 require_relative 'vector_pdf_command'
+require_relative '../lib/lines_to_arcs3/topology_review_session'
 require_relative 'vector_diagnostics'
 
 module LinesToArcs3
@@ -134,6 +135,10 @@ module LinesToArcs3
       @cursor=0
       @excluded={}
       @fallback={}
+      @review=TopologyReviewSession.new(@records)
+      @records=@review.records
+      @topology=@review.issues
+      VectorDiagnostics.topology!(@topology)
     end
     def activate
       refresh_status
@@ -143,7 +148,9 @@ module LinesToArcs3
       return if @records.empty?
       rec=@records[@cursor]
       state=@excluded[@cursor] ? 'EXCLUDED by user' : (@fallback[@cursor] ? 'SOURCE POLYLINE (user)' : rec[:fit][:accepted] ? rec[:fit][:model_type] : 'SOURCE POLYLINE')
-      Sketchup.status_text="LTA P1: #{@records.length} strokes | selected #{@cursor+1}: page #{rec[:source_page]}, #{rec[:source_layer]} #{rec[:source_color_hex]} #{state} | Tab next, F fallback, X omit, R reset, L export log, Enter commit, Esc cancel"
+      counts=@topology[:counts]
+      topostatus=counts.empty? ? 'no detected topology events' : counts.map { |k,v| "#{k}=#{v}" }.join(',')
+      Sketchup.status_text="LTA R8: #{@records.length} strokes | #{@cursor+1}: #{rec[:source_layer]} #{state} | #{topostatus} | Tab select, J manual snap, U undo edit, T issues, F fallback, X omit, R reset, L log, Enter commit"
     end
     def draw(view)
       view.line_width=2
@@ -164,6 +171,51 @@ module LinesToArcs3
       case key
       when 76,108 # L: export diagnostics without touching model
         return VectorDiagnostics.export_dialog
+      when 74,106 # J: explicit endpoint-to-endpoint alignment, never auto weld
+        values=UI.inputbox(
+          ['Move stroke index (1-based)','Move endpoint','Target stroke index (1-based)','Target endpoint'],
+          [@cursor+1,'end',@cursor+1==@records.length ? 1 : @cursor+2,'start'],
+          ['', 'start|end', '', 'start|end'],
+          'R8 Manual Endpoint Alignment — max 0.10 mm; coordinates remain separate Groups'
+        )
+        return false unless values
+        begin
+          src=Integer(values[0])-1;dst=Integer(values[2])-1
+          raise 'cannot snap an excluded path' if @excluded[src] || @excluded[dst]
+          edit=@review.snap!(from_stroke:src,from_side:values[1],to_stroke:dst,to_side:values[3])
+        @records=@review.records
+        @topology=@review.issues
+        @draw=@records.map do |r|
+          sample_for_display(r[:points],DISPLAY_POINTS_PER_STROKE).map do |p|
+            Geom::Point3d.new(p[0].mm,p[1].mm,p[2].mm)
+          end
+        end
+        VectorDiagnostics.extraction!(@data,@cal,@records)
+        VectorDiagnostics.topology!(@topology,edits:@review.edits_for_export)
+          VectorDiagnostics.mark('manual_endpoint_snap',stroke:edit[:stroke_from],movement_mm:edit[:movement_mm])
+        rescue StandardError => e
+          VectorDiagnostics.mark('manual_endpoint_snap_rejected',reason:e.class.to_s,detail:e.message)
+          UI.messagebox("R8 manual endpoint correction rejected. No SketchUp geometry changed: #{e.message}")
+          return false
+        end
+      when 85,117 # U: restore prior preview snapshot, never mutate SketchUp model
+        if @review.undo!
+          @records=@review.records
+          @topology=@review.issues
+          @draw=@records.map do |r|
+            sample_for_display(r[:points],DISPLAY_POINTS_PER_STROKE).map do |p|
+              Geom::Point3d.new(p[0].mm,p[1].mm,p[2].mm)
+            end
+          end
+          VectorDiagnostics.extraction!(@data,@cal,@records)
+          VectorDiagnostics.topology!(@topology,edits:@review.edits_for_export)
+          VectorDiagnostics.mark('manual_topology_undo',remaining_edits:@review.edits.size)
+        end
+      when 84,116 # T: report topology categories, no source coordinates in log
+        UI.messagebox("R8 topology review: #{@topology[:counts]}. " \
+                      "Segments: #{@topology[:segment_count]}. " \
+                      "Connections across separate SketchUp Groups are NOT welded; " \
+                      "proper crossing or T-junction intent is NEVER inferred.")
       when 9 # Tab
         @cursor=(@cursor+1)%@records.length
       when 70,102 # F
@@ -194,8 +246,11 @@ module LinesToArcs3
         "Forced source-chain fallbacks: #{@forced_fallback_count || 0}.\n" \
         "Automatic filters excluded #{@data['excluded_by_filter_count'] || 0} source paths. " \
         "Ignored DXF non-text points: #{@data['ignored_non_curve_entities'] || {}}. " \
+        "R8 topology event counts: #{@topology[:counts]}. " \
+        "Unresolved crossings/T-junctions remain SEPARATE; aligned ends NOT WELDED.\n" \
+        "Manual endpoint alignments: #{@review.edits.size}; error-budget recertification mandatory.\n" \
         "Source geometric/physical accuracy NOT certified.\n" \
-        "Create one independent group?"
+        "Create one independent group with separately grouped strokes?"
       UI.messagebox(answer,MB_YESNO)==IDYES
     end
     def cancel
@@ -212,8 +267,26 @@ module LinesToArcs3
         UI.messagebox('No vector paths selected; nothing was changed.')
         return false
       end
+      @review.edits.each do |edit|
+        src=edit[:stroke_from]-1;dst=edit[:stroke_to]-1
+        raise 'manually aligned source or target is excluded; undo correction or restore both paths' if
+          @excluded[src] || @excluded[dst]
+      end
       @original_stroke_count=old_records.length
       @forced_fallback_count=selected.count { |_,index| @fallback[index] }
+      # Audit the *selected* geometry, not omitted paths. Refuse an
+      # unreviewable selection rather than silently discarding intersections.
+      topology_selected=TopologyReview.analyze(selected.map(&:first))
+      @topology=topology_selected
+      @data['manual_topology_edits']=@review.edits_for_export
+      @data['topology_review']={
+        segment_count:topology_selected[:segment_count],
+        counts:topology_selected[:counts],
+        separate_groups_not_welded:true,
+        manual_recertified: @review.edits.all? { |edit| edit[:physical_connection_certified] == false },
+        human_acknowledgement_required:topology_selected[:requires_explicit_review]
+      }
+      VectorDiagnostics.topology!(topology_selected,edits:@review.edits_for_export)
       @records=selected.map do |record,index|
         if @fallback[index]
           copy=record.dup;copy[:fit]={accepted:false,reason: :user_forced_fallback}

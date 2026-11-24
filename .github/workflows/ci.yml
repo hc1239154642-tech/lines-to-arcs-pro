@@ -54,6 +54,10 @@ jobs:
         run: ruby tests/test_r5_diagnostic_certificate.rb
       - name: R7 strict host acceptance oracle fault injection (Mock only)
         run: ruby tests/test_r7_host_geometry_mock.rb
+      - name: R8 topology exhaustive and endpoint edit tests (Ruby)
+        run: ruby tests/test_r8_topology_review.rb
+      - name: R8 preview transaction and recertification Mock
+        run: ruby tests/test_r8_p1_preview_mock.rb
       - name: Full prior Ruby loader, math, transaction & mock regression
         shell: bash
         run: |
@@ -142,5 +146,26 @@ jobs:
             tests/sketchup_2026_r7_acceptance.rb
             tests/r7_host_geometry.rb
             docs/R7_HOST_ACCEPTANCE.md
+          if-no-files-found: error
+          retention-days: 30
+
+  package-r8-test:
+    if: github.ref == 'refs/heads/r8/topology-manual-review'
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Lines To Arcs beta.12 R8 TEST RBZ
+        run: python tools/build_r8_test_rbz.py
+      - name: Validate R8 package version and SHA256 readback
+        run: python -m unittest discover -s tests -p 'test_r8_package.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-to-arcs-3.0.0-beta.12-r8-topology-test
+          path: |
+            dist/*_R8_TEST.rbz
+            dist/*_R8_TEST.rbz.sha256
+            dist/*_R8_TEST.rbz.manifest.json
+            docs/R8_TOPOLOGY_REVIEW.md
           if-no-files-found: error
           retention-days: 30

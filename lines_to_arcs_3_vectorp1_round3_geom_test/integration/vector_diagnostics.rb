@@ -65,11 +65,12 @@ module LinesToArcs3
       }
       @report['strokes'] = records.first(MAX_STROKES).each_with_index.map do |r, i|
         fit = r[:fit] || {}
+        movement=r.fetch(:manual_topology_displacement_mm,0.0)
         digital_bound = if fit[:accepted] == true
                           r[:fit_output_bound_mm] && r[:vector_flatness_bound_mm] ?
-                            r[:fit_output_bound_mm] + r[:vector_flatness_bound_mm] : nil
+                            r[:fit_output_bound_mm] + r[:vector_flatness_bound_mm] + movement : nil
                         else
-                          r[:vector_flatness_bound_mm]
+                          r[:vector_flatness_bound_mm] && r[:vector_flatness_bound_mm] + movement
                         end
         precision = PrecisionCertificate.build(
           calibration: calibration, points_mm: r.fetch(:points), geometry_bound_mm: digital_bound,
@@ -81,6 +82,8 @@ module LinesToArcs3
           'accepted' => fit[:accepted] == true, 'model_type' => fit[:model_type].to_s,
           'reason' => fit[:reason].to_s, 'vector_flatness_bound_mm' => r[:vector_flatness_bound_mm],
           'output_bound_mm' => r[:fit_output_bound_mm],
+          'manual_topology_displacement_mm' => movement,
+          'manual_recertified' => r[:manual_recertified]==true,
           'reference_scale_error_bound_mm' => precision['reference_scale_error_bound_mm'],
           'known_combined_error_bound_mm' => precision['known_combined_error_bound_mm'],
           'geometry_only_gate_passed' => precision['geometry_gate_passed'],

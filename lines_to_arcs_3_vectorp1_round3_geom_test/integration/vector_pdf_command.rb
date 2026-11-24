@@ -209,6 +209,9 @@ module LinesToArcs3
         group.set_attribute(dict,'excluded_by_filter_count',@data['excluded_by_filter_count'] || 0)
         group.set_attribute(dict,'ignored_non_curve_entities_json',JSON.generate(@data['ignored_non_curve_entities'] || {}))
         group.set_attribute(dict,'manual_exclusions_json',JSON.generate(@data['manual_exclusions'] || []))
+        group.set_attribute(dict,'manual_topology_edits_json',JSON.generate(@data['manual_topology_edits'] || []))
+        group.set_attribute(dict,'topology_review_json',JSON.generate(@data['topology_review'] || {}))
+        group.set_attribute(dict,'topology_connectivity_certified',false)
         group.set_attribute(dict,'source_sha256',@data['pdf_sha256'])
         group.set_attribute(dict,'page',@page)
         group.set_attribute(dict,'calibration_json',JSON.generate(@cal))
@@ -220,8 +223,15 @@ module LinesToArcs3
           fit=r[:fit]
           native=fit[:accepted]
           stroke.name="Vector stroke #{i+1} page #{r[:source_page] || @page}: #{native ? fit[:model_type] : 'sampled source curve'}"
+          movement=r.fetch(:manual_topology_displacement_mm,0.0)
+          flatness=r[:vector_flatness_bound_mm]
+          raise 'invalid post-edit source/error bound' unless
+            movement.is_a?(Numeric) && movement.finite? && movement>=0 &&
+            flatness.is_a?(Numeric) && flatness.finite? && flatness>=0 &&
+            movement+flatness<=VectorPaths::TOTAL_TOLERANCE_MM+1.0e-10
           if native
-            available=VectorPaths::TOTAL_TOLERANCE_MM-r[:vector_flatness_bound_mm]
+            available=VectorPaths::TOTAL_TOLERANCE_MM-flatness-movement
+            raise 'post-edit native geometry has no remaining error budget' if available<=0
             created=SketchUpBuilder.create(stroke.entities,fit,tolerance_mm:available)
           else
             pts=r[:points].map { |p| Geom::Point3d.new(p[0].mm,p[1].mm,p[2].mm) }
@@ -241,12 +251,17 @@ module LinesToArcs3
           stroke.set_attribute(dict,'source_subpath',r[:subpath])
           stroke.set_attribute(dict,'model_type',native ? fit[:model_type].to_s : 'sampled_pdf_path')
           stroke.set_attribute(dict,'bezier_flatness_bound_mm',r[:vector_flatness_bound_mm])
+          stroke.set_attribute(dict,'manual_topology_displacement_mm',movement)
+          stroke.set_attribute(dict,'manual_recertified',r[:manual_recertified]==true)
+          stroke.set_attribute(dict,'topology_connection_certified',false)
           geometry_bound = if native
-                             r[:fit_output_bound_mm] && r[:vector_flatness_bound_mm] ?
-                               r[:fit_output_bound_mm] + r[:vector_flatness_bound_mm] : nil
+                             r[:fit_output_bound_mm] && flatness ?
+                               r[:fit_output_bound_mm] + flatness + movement : nil
                            else
-                             r[:vector_flatness_bound_mm]
+                             flatness + movement
                            end
+          raise 'post-edit geometry bound exceeds 0.10mm' if geometry_bound &&
+            geometry_bound>VectorPaths::TOTAL_TOLERANCE_MM+1.0e-10
           stroke.set_attribute(dict,'total_vector_output_bound_mm',geometry_bound) unless geometry_bound.nil?
           certificate = PrecisionCertificate.build(
             calibration: @cal, points_mm: r.fetch(:points), geometry_bound_mm: geometry_bound,
