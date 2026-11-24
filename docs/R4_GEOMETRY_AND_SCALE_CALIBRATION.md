@@ -54,3 +54,7 @@ After both Ruby and Python test jobs pass, GitHub Actions builds an isolated TES
 修复：R4 RBZ 运行时独立安装 ID `lines_to_arcs_3_r4_geomscale_test`，独立根入口、loader 路径、扩展版本与工具栏名称。原开发源目录保留 Round3 派生名称便于审查和回退。CI 对每个打包源文件计算源/安装 SHA-256，完整解包回读字节对照、验证 CRC、检测旧安装身份泄漏，并再次构建验证确定性。输出 `.rbz`、`.rbz.sha256`、`.rbz.manifest.json` 三件套。
 
 **注意**：虽然磁盘目录独立，R4 和旧版仍共享 Ruby `LinesToArcs3` 常量；切换扩展时必须禁用旧版并重启 SketchUp，勿同时加载。此项不等于 Windows SketchUp 2026 的实机加载通过。
+
+## R4 专项边界穷举与原始回归加固
+
+纸张尺寸唯一真值集中到 ScaleCalibration::PAPER_FORMATS_MM，UI 直接引用，避免 UI/引擎尺寸不一致。扩展 A0–A5 12 种横/竖版，0.5% 阈值附近二分反例，0/负数/NaN/Infinity、反向及斜向两点标定回归。CI 新增 P0 PDF 提取和之前的 Ruby loader/预览/事务/Mock 脚本整体回归；结果仍归类为云端单元与 Mock，非 SketchUp 2026 实机验收。

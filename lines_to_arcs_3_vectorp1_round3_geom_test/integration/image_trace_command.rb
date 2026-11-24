@@ -22,14 +22,7 @@ module LinesToArcs3
     MAX_CERTIFIED_FIT_POINTS = 2_500
     MAX_CHAINS = 200
     MAX_TOTAL_POINTS = 100_000
-    PAPER_FORMATS_MM = {
-      'A0 portrait'=>[841.0,1189.0], 'A0 landscape'=>[1189.0,841.0],
-      'A1 portrait'=>[594.0,841.0], 'A1 landscape'=>[841.0,594.0],
-      'A2 portrait'=>[420.0,594.0], 'A2 landscape'=>[594.0,420.0],
-      'A3 portrait'=>[297.0,420.0], 'A3 landscape'=>[420.0,297.0],
-      'A4 portrait'=>[210.0,297.0], 'A4 landscape'=>[297.0,210.0],
-      'A5 portrait'=>[148.0,210.0], 'A5 landscape'=>[210.0,148.0], 'Custom'=>nil
-    }.freeze
+    PAPER_FORMATS_MM = ScaleCalibration::PAPER_FORMATS_MM
 
     def trace_image
       model = Sketchup.active_model

@@ -5,6 +5,15 @@ module LinesToArcs3
   module ScaleCalibration
     module_function
     PAPER_ASPECT_TOLERANCE = 0.005
+    PAPER_FORMATS_MM = {
+      'A0 portrait'=>[841.0,1189.0], 'A0 landscape'=>[1189.0,841.0],
+      'A1 portrait'=>[594.0,841.0], 'A1 landscape'=>[841.0,594.0],
+      'A2 portrait'=>[420.0,594.0], 'A2 landscape'=>[594.0,420.0],
+      'A3 portrait'=>[297.0,420.0], 'A3 landscape'=>[420.0,297.0],
+      'A4 portrait'=>[210.0,297.0], 'A4 landscape'=>[297.0,210.0],
+      'A5 portrait'=>[148.0,210.0], 'A5 landscape'=>[210.0,148.0],
+      'Custom'=>nil
+    }.freeze
     SOURCE_UNIT_MM = {
       'mm'=>1.0, 'millimeter'=>1.0, 'millimeters'=>1.0, 'millimetre'=>1.0, 'millimetres'=>1.0,
       'cm'=>10.0, 'centimeter'=>10.0, 'centimeters'=>10.0, 'centimetre'=>10.0, 'centimetres'=>10.0,

@@ -78,6 +78,70 @@ class R4ScaleCalibrationTest < Minitest::Test
   end
 end
 
+  def test_all_iso_presets_portrait_landscape_use_exact_shared_mm_definitions
+    presets=LinesToArcs3::ScaleCalibration::PAPER_FORMATS_MM
+    assert_equal 13,presets.length
+    assert_nil presets['Custom']
+    ('A0'..'A5').each do |series|
+      portrait=presets.fetch(series+' portrait')
+      landscape=presets.fetch(series+' landscape')
+      assert_equal portrait.reverse,landscape
+      [portrait,landscape].each do |w,h|
+        cal=LinesToArcs3::ImageTrace.calibration_metadata(
+          source_width:(w*10).to_i,source_height:(h*10).to_i,mode: :paper_size_mm,
+          paper_width_mm:w,paper_height_mm:h)
+        assert_in_delta 0.1,cal[:model_units_per_pixel],1e-12
+        assert_in_delta 0.0,cal[:paper_aspect_error_ratio],1e-12
+      end
+    end
+  end
+
+  def test_aspect_tolerance_bisect_just_inside_and_outside
+    # Binary boundary around the default 0.5% tolerance, not just a broad mismatch.
+    epsilon=0.00001
+    [99.5+epsilon,99.501,100.0].each do |paper_h|
+      cal=LinesToArcs3::ScaleCalibration.paper_size(
+        source_width:10000,source_height:10000,paper_width_mm:100.0,paper_height_mm:paper_h)
+      assert_operator cal[:aspect_error_ratio],:<=,0.005
+    end
+    [99.5-epsilon,99.49,99.0].each do |paper_h|
+      assert_raises(ArgumentError) do
+        LinesToArcs3::ScaleCalibration.paper_size(
+          source_width:10000,source_height:10000,paper_width_mm:100.0,paper_height_mm:paper_h)
+      end
+    end
+  end
+
+  def test_invalid_paper_and_uncertainty_does_not_silently_calibrate
+    [nil,0,-1,Float::NAN,Float::INFINITY,'invalid'].each do |bad|
+      assert_raises(ArgumentError) do
+        LinesToArcs3::ScaleCalibration.paper_size(
+          source_width:1000,source_height:1000,paper_width_mm:bad,paper_height_mm:100)
+      end
+      assert_raises(ArgumentError) do
+        LinesToArcs3::ImageTrace.calibration_metadata(
+          source_width:1000,source_height:1000,mode: :image_width_mm,real_width_mm:bad)
+      end
+    end
+    assert_raises(ArgumentError) do
+      LinesToArcs3::ImageTrace.calibration_metadata(
+        source_width:1000,source_height:1000,mode: :paper_size_mm,
+        paper_width_mm:100,paper_height_mm:100,uncertainty_mm:-1)
+    end
+  end
+
+  def test_both_point_orders_and_diagonal_scale_agree
+    a=[25,50];b=[325,450]
+    first=LinesToArcs3::ImageTrace.calibration_metadata(
+      source_width:600,source_height:600,mode: :two_point_mm,
+      point_a:a,point_b:b,distance_mm:50)
+    swapped=LinesToArcs3::ImageTrace.calibration_metadata(
+      source_width:600,source_height:600,mode: :two_point_mm,
+      point_a:b,point_b:a,distance_mm:50)
+    assert_in_delta 0.1,first[:model_units_per_pixel],1e-12
+    assert_in_delta first[:model_units_per_pixel],swapped[:model_units_per_pixel],1e-12
+  end
+
 class R4RasterSafetyTest < Minitest::Test
   Color=Struct.new(:red,:green,:blue,:alpha)
   class HorizontalLineImage

@@ -11,7 +11,9 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install vector parser test dependencies
-        run: python -m pip install --upgrade pip pymupdf ezdxf
+        run: python -m pip install --upgrade pip pymupdf ezdxf reportlab
+      - name: P0 PDF geometry & rejection regression
+        run: python -m unittest discover -s tests -p 'test_pdf_extractor.py' -v
       - name: Round2 transformation regression
         run: python -m unittest discover -s tests -p 'test_round2_geometry.py' -v
       - name: Round3 boundary regression
@@ -39,6 +41,13 @@ jobs:
         run: ruby tests/test_r4_scale_calibration.rb
       - name: R4 raw ImageRep buffer regression
         run: ruby tests/test_r4_raw_buffer.rb
+      - name: Full prior Ruby loader, math, transaction & mock regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in tests/test_vector_loader.rb tests/test_vector_p1_command_mock.rb tests/test_vector_p1_preview_transaction.rb tests/test_vector_paths.rb tests/test_vector_pdf_command_mock.rb tests/test_vector_pdf_transaction_mock.rb; do
+            ruby -I . "$file"
+          done
 
   package-r4-test:
     needs: [python-vector-tests, ruby-parse]
