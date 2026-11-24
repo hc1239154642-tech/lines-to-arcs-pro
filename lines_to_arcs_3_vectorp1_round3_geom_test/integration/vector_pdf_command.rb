@@ -209,6 +209,7 @@ module LinesToArcs3
         group.set_attribute(dict,'excluded_by_filter_count',@data['excluded_by_filter_count'] || 0)
         group.set_attribute(dict,'ignored_non_curve_entities_json',JSON.generate(@data['ignored_non_curve_entities'] || {}))
         group.set_attribute(dict,'manual_exclusions_json',JSON.generate(@data['manual_exclusions'] || []))
+        group.set_attribute(dict,'junction_decisions_json',JSON.generate(@data['junction_decisions'] || {}))
         group.set_attribute(dict,'manual_topology_edits_json',JSON.generate(@data['manual_topology_edits'] || []))
         group.set_attribute(dict,'topology_review_json',JSON.generate(@data['topology_review'] || {}))
         group.set_attribute(dict,'topology_connectivity_certified',false)

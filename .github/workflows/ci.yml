@@ -60,6 +60,10 @@ jobs:
         run: ruby tests/test_r8_numerical_boundaries.rb
       - name: R8 preview transaction and recertification Mock
         run: ruby tests/test_r8_p1_preview_mock.rb
+      - name: R8.2 per-junction human decision exhaustive regression
+        run: ruby tests/test_r82_junction_decisions.rb
+      - name: R8.2 preview key input and transaction Mock
+        run: ruby tests/test_r82_preview_mock.rb
       - name: Full prior Ruby loader, math, transaction & mock regression
         shell: bash
         run: |
@@ -169,5 +173,26 @@ jobs:
             dist/*_R8_TEST.rbz.sha256
             dist/*_R8_TEST.rbz.manifest.json
             docs/R8_TOPOLOGY_REVIEW.md
+          if-no-files-found: error
+          retention-days: 30
+
+  package-r82-test:
+    if: github.ref == 'refs/heads/r8.2/junction-decisions'
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build 3.0.0-beta.12 R8.2 TEST RBZ
+        run: python tools/build_r82_test_rbz.py
+      - name: Check independent R8.2 identity and deterministic source hashes
+        run: python -m unittest discover -s tests -p 'test_r82_package.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-to-arcs-3.0.0-beta.12-r8-test.2
+          path: |
+            dist/*_R82_TEST.rbz
+            dist/*_R82_TEST.rbz.sha256
+            dist/*_R82_TEST.rbz.manifest.json
+            docs/R82_JUNCTION_DECISIONS.md
           if-no-files-found: error
           retention-days: 30

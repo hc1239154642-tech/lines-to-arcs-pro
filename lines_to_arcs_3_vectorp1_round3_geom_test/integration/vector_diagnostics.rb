@@ -122,6 +122,15 @@ module LinesToArcs3
       true
     end
 
+    def junctions!(snapshot)
+      return false unless @report
+      # The snapshot contains only event IDs, path indices and explicit choices.
+      # It never contains original coordinates or filesystem paths.
+      @report['junction_review']=JSON.parse(JSON.generate(snapshot))
+      mark('junction_review',issues:Array(snapshot[:issues]).length)
+      true
+    end
+
     def decision!(index, choice)
       return unless @report
       record = @report['strokes'][index]

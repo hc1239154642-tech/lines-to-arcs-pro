@@ -2,12 +2,12 @@
   "schema": "lta-version-v1",
   "product": "Lines To Arcs",
   "version": "3.0.0-beta.12",
-  "iteration": "R8.TEST.1",
-  "full_version": "3.0.0-beta.12-r8-test.1",
+  "iteration": "R8.TEST.2",
+  "full_version": "3.0.0-beta.12-r8-test.2",
   "status": "TEST_ONLY",
   "baseline": "3.0.0-beta.7",
-  "branch": "r8/topology-manual-review",
-  "extension_id": "lines_to_arcs_3_r8_topology_test",
+  "branch": "r8.2/junction-decisions",
+  "extension_id": "lines_to_arcs_3_r82_junctions_test",
   "release_gates": {
     "ruby_topology_detection": "GITHUB_CI_PASS",
     "manual_endpoint_alignment_and_undo": "GITHUB_CI_PASS",
@@ -21,8 +21,9 @@
     "native_arc_save_reopen_undo": "NOT_RUN",
     "independent_reviewer": "NOT_RUN",
     "huge_raster_topology_certification": "BLOCKED",
-    "editable_text_import": "NOT_IMPLEMENTED"
-  },
-  "ci_verified_run": 45306168066,
-  "ci_verified_commit": "04deb53d0041c3fd6c77e0e4a3fa43e4c49fa7b9"
+    "editable_text_import": "NOT_IMPLEMENTED",
+    "individual_junction_decisions": "CI_PENDING",
+    "decisions_bound_to_geometry_revision": "CI_PENDING",
+    "native_connect_request": "RECORD_ONLY_BLOCK_COMMIT"
+  }
 }

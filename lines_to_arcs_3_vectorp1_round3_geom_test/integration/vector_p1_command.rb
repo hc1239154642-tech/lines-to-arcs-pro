@@ -7,6 +7,7 @@ require 'open3'
 require 'tmpdir'
 require_relative 'vector_pdf_command'
 require_relative '../lib/lines_to_arcs3/topology_review_session'
+require_relative '../lib/lines_to_arcs3/junction_decisions'
 require_relative 'vector_diagnostics'
 
 module LinesToArcs3
@@ -138,7 +139,19 @@ module LinesToArcs3
       @review=TopologyReviewSession.new(@records)
       @records=@review.records
       @topology=@review.issues
+      @junctions=JunctionDecisions.new(@topology)
+      @issue_cursor=1
       VectorDiagnostics.topology!(@topology)
+      VectorDiagnostics.junctions!(@junctions.snapshot)
+    end
+    def reset_junction_review_after_geometry_change!
+      prior=@junctions.all.any? { |issue| issue[:choice]!=:undecided }
+      @junctions.reset!(@topology)
+      @issue_cursor=1
+      VectorDiagnostics.junctions!(@junctions.snapshot)
+      if prior
+        UI.messagebox('R8.2 geometry changed: previous junction decisions invalidated. Please re-review each new issue.')
+      end
     end
     def activate
       refresh_status
@@ -150,7 +163,8 @@ module LinesToArcs3
       state=@excluded[@cursor] ? 'EXCLUDED by user' : (@fallback[@cursor] ? 'SOURCE POLYLINE (user)' : rec[:fit][:accepted] ? rec[:fit][:model_type] : 'SOURCE POLYLINE')
       counts=@topology[:counts]
       topostatus=counts.empty? ? 'no detected topology events' : counts.map { |k,v| "#{k}=#{v}" }.join(',')
-      Sketchup.status_text="LTA R8: #{@records.length} strokes | #{@cursor+1}: #{rec[:source_layer]} #{state} | #{topostatus} | Tab select, J manual snap, U undo edit, T issues, F fallback, X omit, R reset, L log, Enter commit"
+      issue_label=@junctions.count>0 ? "Issue #{@issue_cursor}/#{@junctions.count}: #{@junctions.issue_at(@issue_cursor)[:choice]}" : 'no junction issue'
+      Sketchup.status_text="LTA R8.2: #{@records.length} strokes | #{@cursor+1} #{state} | #{topostatus} | #{issue_label} | N/P issue, K keep, C request connect, B undo choice; J snap, U undo snap, T inspect, L log, Enter"
     end
     def draw(view)
       view.line_width=2
@@ -185,6 +199,7 @@ module LinesToArcs3
           edit=@review.snap!(from_stroke:src,from_side:values[1],to_stroke:dst,to_side:values[3])
         @records=@review.records
         @topology=@review.issues
+        reset_junction_review_after_geometry_change!
         @draw=@records.map do |r|
           sample_for_display(r[:points],DISPLAY_POINTS_PER_STROKE).map do |p|
             Geom::Point3d.new(p[0].mm,p[1].mm,p[2].mm)
@@ -202,6 +217,7 @@ module LinesToArcs3
         if @review.undo!
           @records=@review.records
           @topology=@review.issues
+          reset_junction_review_after_geometry_change!
           @draw=@records.map do |r|
             sample_for_display(r[:points],DISPLAY_POINTS_PER_STROKE).map do |p|
               Geom::Point3d.new(p[0].mm,p[1].mm,p[2].mm)
@@ -211,11 +227,32 @@ module LinesToArcs3
           VectorDiagnostics.topology!(@topology,edits:@review.edits_for_export)
           VectorDiagnostics.mark('manual_topology_undo',remaining_edits:@review.edits.size)
         end
-      when 84,116 # T: report topology categories, no source coordinates in log
-        UI.messagebox("R8 topology review: #{@topology[:counts]}. " \
-                      "Segments: #{@topology[:segment_count]}. " \
-                      "Connections across separate SketchUp Groups are NOT welded; " \
-                      "proper crossing or T-junction intent is NEVER inferred.")
+      when 84,116 # T: inspect categorized and per-issue decisions
+        details=@junctions.all.first(24).map do |i|
+          "#{i[:id]} #{i[:type]} stroke #{i[:stroke_a]+1}/#{i[:stroke_b]+1} seg #{i[:segment_a]}/#{i[:segment_b]}: #{i[:choice]}"
+        end
+        UI.messagebox("R8.2 topology review, #{@junctions.count} issues: #{@topology[:counts]}.\n" \
+                      "#{details.join("\n")}\n" \
+                      "CONNECT is a request only; no native weld until R8.3 verified.")
+      when 78,110 # N: next intersection
+        @issue_cursor=@issue_cursor>=@junctions.count ? 1 : @issue_cursor+1 if @junctions.count>0
+      when 80,112 # P: previous intersection
+        @issue_cursor=@issue_cursor<=1 ? @junctions.count : @issue_cursor-1 if @junctions.count>0
+      when 75,107,67,99 # K: explicitly separate / C: request connect
+        begin
+          choice=(key==75 || key==107) ? :keep_separate : :connect
+          @junctions.choose!(@issue_cursor,choice)
+          VectorDiagnostics.junctions!(@junctions.snapshot)
+          VectorDiagnostics.mark('junction_decision',issue:@issue_cursor,choice:choice)
+        rescue StandardError => e
+          UI.messagebox("R8.2 decision rejected: #{e.message}")
+          return false
+        end
+      when 66,98 # B: undo last junction decision
+        if @junctions.undo!
+          VectorDiagnostics.junctions!(@junctions.snapshot)
+          VectorDiagnostics.mark('junction_decision_undo')
+        end
       when 9 # Tab
         @cursor=(@cursor+1)%@records.length
       when 70,102 # F
@@ -246,8 +283,9 @@ module LinesToArcs3
         "Forced source-chain fallbacks: #{@forced_fallback_count || 0}.\n" \
         "Automatic filters excluded #{@data['excluded_by_filter_count'] || 0} source paths. " \
         "Ignored DXF non-text points: #{@data['ignored_non_curve_entities'] || {}}. " \
-        "R8 topology event counts: #{@topology[:counts]}. " \
-        "Unresolved crossings/T-junctions remain SEPARATE; aligned ends NOT WELDED.\n" \
+        "R8.2 topology event counts: #{@topology[:counts]}. " \
+        "Human-reviewed issues: #{@data['junction_reviewed_count'] || 0}. " \
+        "All CONNECT requests are BLOCKED from commit until R8.3.\n" \
         "Manual endpoint alignments: #{@review.edits.size}; error-budget recertification mandatory.\n" \
         "Source geometric/physical accuracy NOT certified.\n" \
         "Create one independent group with separately grouped strokes?"
@@ -272,6 +310,12 @@ module LinesToArcs3
         raise 'manually aligned source or target is excluded; undo correction or restore both paths' if
           @excluded[src] || @excluded[dst]
       end
+      included=@junctions.validate!(
+        excluded_indices:@excluded.select { |_i, value| value }.keys,
+        allow_native_connections:false
+      )
+      @data['junction_decisions']=@junctions.snapshot
+      @data['junction_reviewed_count']=included.count { |item| item[:choice]!=:undecided }
       @original_stroke_count=old_records.length
       @forced_fallback_count=selected.count { |_,index| @fallback[index] }
       # Audit the *selected* geometry, not omitted paths. Refuse an
