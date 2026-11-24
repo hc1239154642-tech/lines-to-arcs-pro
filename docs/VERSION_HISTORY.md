@@ -8,7 +8,7 @@
 | 3.0.0-beta.7-LTA011 P0 TEST | P0 | 矢量 PDF、标定、原生 ArcCurve 模拟验收、回滚 | **TEST / HOST NOT_RUN** |
 | 3.0.0-beta.7-LTA011 P1 Round3 TEST | P1 | SVG/DXF/PDF、几何变换、边界拒绝、文本缺失诊断入口 | **TEST / HOST NOT_RUN** |
 | **3.0.0-beta.8-r4-test.1** | **R4** | A0–A5/已知尺寸/显式源单位标定，raw ImageRep 读取，文本零遗漏拒绝，独立安装身份与哈希清单；GitHub Actions 三组通过 | **TEST / HOST NOT_RUN** |
-| 3.0.0-beta.9-r5-test.1 | R5（下一节点） | 标定的误差传播、证书等级、已知真值核验、独立复审 | **PLANNED** |
+| **3.0.0-beta.9-r5-test.1** | **R5** | 新增数字几何与参考尺度误差证书，不确定性未知不默认为零；安装包独立 | **TEST / HOST NOT_RUN** |
 | 3.0.0-beta.10-r6-test.1 | R6（后续） | SVG/DXF/PDF 全链路误差认证与真实文件压力测试 | **PLANNED** |
 | 3.0.0-beta.11-r7-test.1 | R7（后续） | Windows SketchUp 2026 实机 ArcCurve、Undo/Redo、保存重开、模型不变性 | **PLANNED** |
 | 3.0.0-beta.12-r8-test.1 | R8（后续） | Hybrid/拓扑简洁度与分支人工复核 | **PLANNED** |

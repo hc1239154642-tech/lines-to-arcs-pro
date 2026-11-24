@@ -7,6 +7,7 @@ require 'digest'
 require 'open3'
 require 'tmpdir'
 require_relative '../lib/lines_to_arcs3/vector_paths'
+require_relative '../lib/lines_to_arcs3/precision_certificate'
 require_relative 'sketchup_builder'
 require_relative 'geometry_integrity'
 
@@ -240,7 +241,22 @@ module LinesToArcs3
           stroke.set_attribute(dict,'source_subpath',r[:subpath])
           stroke.set_attribute(dict,'model_type',native ? fit[:model_type].to_s : 'sampled_pdf_path')
           stroke.set_attribute(dict,'bezier_flatness_bound_mm',r[:vector_flatness_bound_mm])
-          stroke.set_attribute(dict,'total_vector_output_bound_mm',native && r[:fit_output_bound_mm] ? r[:fit_output_bound_mm]+r[:vector_flatness_bound_mm] : r[:vector_flatness_bound_mm])
+          geometry_bound = if native
+                             r[:fit_output_bound_mm] && r[:vector_flatness_bound_mm] ?
+                               r[:fit_output_bound_mm] + r[:vector_flatness_bound_mm] : nil
+                           else
+                             r[:vector_flatness_bound_mm]
+                           end
+          stroke.set_attribute(dict,'total_vector_output_bound_mm',geometry_bound) unless geometry_bound.nil?
+          certificate = PrecisionCertificate.build(
+            calibration: @cal, points_mm: r.fetch(:points), geometry_bound_mm: geometry_bound,
+            tolerance_mm: VectorPaths::TOTAL_TOLERANCE_MM, source_kind: :vector
+          )
+          stroke.set_attribute(dict,'precision_certificate_json',JSON.generate(certificate))
+          stroke.set_attribute(dict,'geometry_only_gate_passed',certificate['geometry_gate_passed'])
+          stroke.set_attribute(dict,'known_combined_gate_status',
+            certificate['known_combined_gate_passed'].nil? ? 'UNKNOWN' :
+              (certificate['known_combined_gate_passed'] ? 'PASS' : 'FAIL'))
           stroke.set_attribute(dict,'source_drawing_physical_accuracy_certified',false)
           generated+=created.size
         end

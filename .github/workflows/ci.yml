@@ -46,6 +46,10 @@ jobs:
         run: ruby tests/test_r4_scale_calibration.rb
       - name: R4 raw ImageRep buffer regression
         run: ruby tests/test_r4_raw_buffer.rb
+      - name: R5 precision certificate unit regression
+        run: ruby tests/test_r5_precision_certificate.rb
+      - name: R5 preview diagnostic error certificate regression
+        run: ruby tests/test_r5_diagnostic_certificate.rb
       - name: Full prior Ruby loader, math, transaction & mock regression
         shell: bash
         run: |
@@ -55,6 +59,7 @@ jobs:
           done
 
   package-r4-test:
+    if: github.ref == 'refs/heads/r4/geometry-calibration'
     needs: [python-vector-tests, ruby-parse]
     runs-on: ubuntu-latest
     steps:
@@ -70,5 +75,25 @@ jobs:
             dist/*.rbz
             dist/*.sha256
             dist/*.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+  package-r5-test:
+    if: github.ref == 'refs/heads/r5/precision-certificates'
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build versioned Lines To Arcs beta.9 R5 TEST RBZ
+        run: python tools/build_r5_test_rbz.py
+      - name: Validate R5 package identity, source hashes and reproducibility
+        run: python -m unittest discover -s tests -p 'test_r5_package.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-to-arcs-3.0.0-beta.9-r5-test
+          path: |
+            dist/*_R5_TEST.rbz
+            dist/*_R5_TEST.rbz.sha256
+            dist/*_R5_TEST.rbz.manifest.json
           if-no-files-found: error
           retention-days: 30

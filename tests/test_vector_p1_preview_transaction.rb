@@ -46,6 +46,11 @@ class VectorP1PreviewTransactionTest < Minitest::Test
     assert_equal 1,excluded.length
     assert_equal 2,excluded[0]['index']
     assert_equal 'Contours',parent.entities.to_a.first.attributes[['LinesToArcs3 VectorImport','source_layer']]
+    precision_json=parent.entities.to_a.first.attributes[['LinesToArcs3 VectorImport','precision_certificate_json']]
+    certificate=JSON.parse(precision_json)
+    assert_equal 'lta-r5-error-certificate-v1',certificate['schema']
+    assert_equal false,certificate['physical_total_error_certified']
+    assert_equal 'UNKNOWN',parent.entities.to_a.first.attributes[['LinesToArcs3 VectorImport','known_combined_gate_status']]
   end
   def test_omit_all_refuses_before_start_operation
     key(88);key(9);key(88)

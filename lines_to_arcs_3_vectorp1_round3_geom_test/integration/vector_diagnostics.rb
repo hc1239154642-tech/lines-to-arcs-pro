@@ -4,6 +4,7 @@
 require 'json'
 require 'digest'
 require 'time'
+require_relative '../lib/lines_to_arcs3/precision_certificate'
 
 module LinesToArcs3
   module VectorDiagnostics
@@ -64,12 +65,27 @@ module LinesToArcs3
       }
       @report['strokes'] = records.first(MAX_STROKES).each_with_index.map do |r, i|
         fit = r[:fit] || {}
+        digital_bound = if fit[:accepted] == true
+                          r[:fit_output_bound_mm] && r[:vector_flatness_bound_mm] ?
+                            r[:fit_output_bound_mm] + r[:vector_flatness_bound_mm] : nil
+                        else
+                          r[:vector_flatness_bound_mm]
+                        end
+        precision = PrecisionCertificate.build(
+          calibration: calibration, points_mm: r.fetch(:points), geometry_bound_mm: digital_bound,
+          source_kind: :vector
+        )
         { 'index' => i + 1, 'page' => r[:source_page], 'layer' => r[:source_layer].to_s[0, 90],
           'color_hex' => r[:source_color_hex].to_s[0, 12], 'source_path' => r[:source_path],
           'source_subpath' => r[:subpath], 'point_count' => Array(r[:points]).length,
           'accepted' => fit[:accepted] == true, 'model_type' => fit[:model_type].to_s,
           'reason' => fit[:reason].to_s, 'vector_flatness_bound_mm' => r[:vector_flatness_bound_mm],
-          'output_bound_mm' => r[:fit_output_bound_mm] }
+          'output_bound_mm' => r[:fit_output_bound_mm],
+          'reference_scale_error_bound_mm' => precision['reference_scale_error_bound_mm'],
+          'known_combined_error_bound_mm' => precision['known_combined_error_bound_mm'],
+          'geometry_only_gate_passed' => precision['geometry_gate_passed'],
+          'known_combined_gate_passed' => precision['known_combined_gate_passed'],
+          'physical_total_error_certified' => false }
       end
       mark('preview_ready', strokes: records.length)
     end

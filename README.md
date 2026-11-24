@@ -33,7 +33,7 @@
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
-**当前候选版本：Lines To Arcs 3.0.0-beta.8-r4-test.1（TEST，不是 Stable）**。版本与发布门槛见 [VERSION.json](VERSION.json) 和 [版本迭代记录](docs/VERSION_HISTORY.md)。
+**R5 开发候选：Lines To Arcs 3.0.0-beta.9-r5-test.1（TEST，实机未验收）**；R4 3.0.0-beta.8-r4-test.1 保留于独立历史分支。。版本与发布门槛见 [VERSION.json](VERSION.json) 和 [版本迭代记录](docs/VERSION_HISTORY.md)。
 
 ### R4 当前开发状态（独立 TEST 分支）
 
