@@ -52,6 +52,8 @@ jobs:
         run: ruby tests/test_r5_precision_certificate.rb
       - name: R5 preview diagnostic error certificate regression
         run: ruby tests/test_r5_diagnostic_certificate.rb
+      - name: R7 strict host acceptance oracle fault injection (Mock only)
+        run: ruby tests/test_r7_host_geometry_mock.rb
       - name: Full prior Ruby loader, math, transaction & mock regression
         shell: bash
         run: |
@@ -117,5 +119,28 @@ jobs:
             dist/*_R6_TEST.rbz
             dist/*_R6_TEST.rbz.sha256
             dist/*_R6_TEST.rbz.manifest.json
+          if-no-files-found: error
+          retention-days: 30
+
+  package-r7-test:
+    if: github.ref == 'refs/heads/r7/sketchup-host-acceptance'
+    needs: [python-vector-tests, ruby-parse]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build versioned Lines To Arcs beta.11 R7 TEST RBZ
+        run: python tools/build_r7_test_rbz.py
+      - name: Verify version, independent extension ID, SHA-256 and reproducible RBZ
+        run: python -m unittest discover -s tests -p 'test_r7_package.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lines-to-arcs-3.0.0-beta.11-r7-hostgate-test
+          path: |
+            dist/*_R7_TEST.rbz
+            dist/*_R7_TEST.rbz.sha256
+            dist/*_R7_TEST.rbz.manifest.json
+            tests/sketchup_2026_r7_acceptance.rb
+            tests/r7_host_geometry.rb
+            docs/R7_HOST_ACCEPTANCE.md
           if-no-files-found: error
           retention-days: 30

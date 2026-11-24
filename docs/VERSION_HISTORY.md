@@ -10,7 +10,7 @@
 | **3.0.0-beta.8-r4-test.1** | **R4** | A0–A5/已知尺寸/显式源单位标定，raw ImageRep 读取，文本零遗漏拒绝，独立安装身份与哈希清单；GitHub Actions 三组通过 | **TEST / HOST NOT_RUN** |
 | **3.0.0-beta.9-r5-test.1** | **R5** | 新增数字几何与参考尺度误差证书，不确定性未知不默认为零；安装包独立 | **TEST / HOST NOT_RUN** |
 | **3.0.0-beta.10-r6-test.1** | **R6** | 真实 PDF CropBox/MediaBox 外不可见线条安全门槛；未支持裁剪明确拒绝 | **TEST / HOST NOT_RUN** |
-| 3.0.0-beta.11-r7-test.1 | R7（后续） | Windows SketchUp 2026 实机 ArcCurve、Undo/Redo、保存重开、模型不变性 | **PLANNED** |
+| **3.0.0-beta.11-r7-test.1** | **R7** | 严格原生 ArcCurve 样件真值判定；Undo/Redo、保存副本与重开分阶段验收脚本；故障注入 | **TEST / HOST NOT_RUN** |
 | 3.0.0-beta.12-r8-test.1 | R8（后续） | Hybrid/拓扑简洁度与分支人工复核 | **PLANNED** |
 | 3.0.0-beta.13-r9-test.1 | R9（后续） | LTA-012 A 原生可编辑文字 | **PLANNED** |
 | 3.0.0-beta.14-r10-test.1 | R10（后续） | LTA-012 B 文字轮廓独立转换 | **PLANNED** |
