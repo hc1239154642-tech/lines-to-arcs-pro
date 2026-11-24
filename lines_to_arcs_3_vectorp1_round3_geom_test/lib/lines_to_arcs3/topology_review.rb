@@ -45,9 +45,13 @@ module LinesToArcs3
 
     def segments(records)
       result=[]
+      plane_z=nil
       records.each_with_index do |record,stroke|
         points=record.fetch(:points).map { |p| finite_point!(p) }
         raise ArgumentError,'stroke must contain at least two points' if points.length < 2
+        plane_z=points.first[2] if plane_z.nil?
+        raise ArgumentError,'mixed Z elevations cannot be certified by planar R8 topology review' if
+          points.any? { |p| (p[2]-plane_z).abs>EPS }
         points.each_cons(2).with_index do |(a,b),i|
           raise ArgumentError,'zero-length vector stroke segment cannot be topologically certified' if length(a,b) <= EPS
           raise ArgumentError,'non-planar segment is not supported by 2D topology review' if (a[2]-b[2]).abs > EPS
@@ -106,6 +110,7 @@ module LinesToArcs3
       minx,maxx=coords.map { |p| p[0] }.minmax
       miny,maxy=coords.map { |p| p[1] }.minmax
       extent=[[maxx-minx,maxy-miny].max,gap_mm].max
+      raise ArgumentError,'topology coordinate range overflow; refuse incomplete analysis' unless extent.finite?
       side=[extent / Math.sqrt([segs.length,1].max),gap_mm].max
       grid=Hash.new { |h,k| h[k]=[] }
       refs=0

@@ -8,11 +8,21 @@ require_relative 'vector_paths'
 module LinesToArcs3
   class TopologyReviewSession
     MAX_SNAP_MM = 0.10
-    attr_reader :records, :edits, :baseline
+    attr_reader :records
+    def edits
+      @edits.map(&:dup).freeze
+    end
 
     def initialize(records)
       raise ArgumentError, 'R8 requires at least one stroke' unless records.is_a?(Array) && !records.empty?
       @baseline = clone_records(records)
+      @baseline.each do |r|
+        r[:points].each(&:freeze)
+        r[:points].freeze
+        r[:fit].freeze
+        r.freeze
+      end
+      @baseline.freeze
       @records = clone_records(records)
       @history = []
       @edits = []

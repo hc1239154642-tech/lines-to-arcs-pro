@@ -56,6 +56,8 @@ jobs:
         run: ruby tests/test_r7_host_geometry_mock.rb
       - name: R8 topology exhaustive and endpoint edit tests (Ruby)
         run: ruby tests/test_r8_topology_review.rb
+      - name: R8 numeric boundary bisection, Z plane and immutable baseline fault injection
+        run: ruby tests/test_r8_numerical_boundaries.rb
       - name: R8 preview transaction and recertification Mock
         run: ruby tests/test_r8_p1_preview_mock.rb
       - name: Full prior Ruby loader, math, transaction & mock regression
