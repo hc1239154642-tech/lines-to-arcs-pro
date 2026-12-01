@@ -60,6 +60,10 @@ with zipfile.ZipFile(BASELINE) as old:
             raise SystemExit(f"R83 icon asset changed unexpectedly: {rel}")
 
 DIST.mkdir(exist_ok=True)
+HOST_TEST = ROOT / "tests" / "r83" / "R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb"
+if not HOST_TEST.is_file():
+    raise SystemExit("SketchUp 2026 host acceptance script missing")
+(DIST / HOST_TEST.name).write_bytes(HOST_TEST.read_bytes())
 files = [SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb"] + sorted(
     p for p in EXT.rglob("*") if p.is_file()
 )
