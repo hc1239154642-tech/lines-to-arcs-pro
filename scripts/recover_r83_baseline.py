@@ -30,7 +30,7 @@ with zipfile.ZipFile(BASELINE) as z:
 # Commit an exact source snapshot beside the recovery tooling. Never use beta.7 files.
 REPO_SOURCE = ROOT / 'r83_baseline_source'
 if REPO_SOURCE.exists():
-    shutil.rmtree(REPO_SOURCE)
+    raise SystemExit("Refusing to overwrite an existing R83 working source tree")
 shutil.copytree(OUT, REPO_SOURCE)
 
 text_files = []
