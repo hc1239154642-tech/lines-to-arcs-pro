@@ -32,5 +32,6 @@ jobs:
             dist/*.rbz
             dist/*.sha256
             dist/*.manifest.json
+            dist/R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb
           if-no-files-found: error
           retention-days: 30
