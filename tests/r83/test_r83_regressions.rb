@@ -34,6 +34,17 @@ class R83RegressionsTest < Minitest::Test
     assert_operator result[:max_error], :<=, 0.10
   end
 
+
+  def test_invalid_25_point_input_reports_exact_bad_point_index_and_coordinate_type
+    points = Array.new(25) { |i| [i * 10.0, 0.0, 0.0] }
+    points[17] = [170.0, Float::NAN, 0.0]
+    result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
+    assert_equal false, result[:accepted]
+    assert_equal :invalid_input, result[:reason]
+    assert_match(/point\\[17\\]/, result[:detail])
+    assert_match(/Y=Float/, result[:detail])
+  end
+
   def test_exact_crossing_at_two_internal_polyline_vertices_is_not_lost_or_duplicated
     result = LinesToArcs3::TopologyReview.analyze(crossing_records)
     assert_equal 1, result[:issues].length, result[:issues].inspect
@@ -114,7 +125,7 @@ class R83RegressionsTest < Minitest::Test
     library = File.read(File.join(ROOT, 'lib/lines_to_arcs3.rb'), encoding: 'UTF-8')
     entry_version = entry[/extension\.version\s*=\s*'([^']+)'/, 1]
     library_version = library[/VERSION\s*=\s*'([^']+)'/, 1]
-    assert_equal '3.0.0-beta.12-r8-test.5', entry_version
+    assert_equal '3.0.0-beta.12-r8-test.6', entry_version
     assert_equal entry_version, library_version
   end
 end
