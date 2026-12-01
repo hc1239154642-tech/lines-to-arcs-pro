@@ -31,5 +31,7 @@ jobs:
           set -euo pipefail
           while IFS= read -r -d '' file; do ruby -c "$file" >/dev/null; done < <(find lines_to_arcs_3_vectorp1_round3_geom_test tests -type f -name '*.rb' -print0)
           ruby -c lines_to_arcs_3_vectorp1_round3_geom_test.rb
-      - name: Math regression (pure Ruby)
+      - name: HybridEngine point input regression
+        run: ruby -I . tests/test_hybrid_engine_point_input.rb
+      - name: Vector mathematics regression
         run: ruby -I . tests/test_vector_p1_mathematics.rb
