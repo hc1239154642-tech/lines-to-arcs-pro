@@ -2,8 +2,6 @@ name: R83 baseline recovery (no beta.7 fallback)
 permissions:
   contents: write
 on:
-  push:
-    branches: [fix/r83-baseline-source-recovery]
   workflow_dispatch:
 jobs:
   recover-r83-source:
