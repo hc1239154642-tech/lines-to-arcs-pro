@@ -5,8 +5,8 @@
 module LinesToArcs3
   class JunctionDecisions
     CHOICES = [:keep_separate, :connect].freeze
-    CONNECTABLE = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :aligned_endpoints_not_welded].freeze
-    REVIEW_REQUIRED = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :self_intersection,
+    CONNECTABLE = [:crossing, :t_junction, :aligned_endpoints_not_welded].freeze
+    REVIEW_REQUIRED = [:crossing, :t_junction, :self_intersection,
                        :collinear_overlap, :endpoint_gap].freeze
     attr_reader :revision
 

@@ -59,7 +59,7 @@ module LinesToArcs3
     def prepare(records,issue,other_issues:[])
       assert!(records.is_a?(Array) && records.length>=2,'at least two source strokes needed')
       type=issue.fetch(:type).to_sym
-      assert!([:crossing,:t_junction,:vertex_crossing,:vertex_t_junction,:aligned_endpoints_not_welded].include?(type),
+      assert!([:crossing,:t_junction,:aligned_endpoints_not_welded].include?(type),
               'only crossing, T-junction and exact aligned endpoints supported')
       a_id=Integer(issue.fetch(:stroke_a)); b_id=Integer(issue.fetch(:stroke_b))
       assert!(a_id!=b_id && [a_id,b_id].all? { |i| i.between?(0,records.length-1) },
@@ -106,16 +106,9 @@ module LinesToArcs3
         junction,a_t,b_t,numeric_error=intersection(
           a[a_seg],a[a_seg+1],b[b_seg],b[b_seg+1])
         is_endpoint=->(t) { t==0.0 || t==1.0 }
-        a_outer=(a_t==0.0 && a_seg==0) || (a_t==1.0 && a_seg==a.length-2)
-        b_outer=(b_t==0.0 && b_seg==0) || (b_t==1.0 && b_seg==b.length-2)
-        expected=case type
-                 when :crossing then !is_endpoint.call(a_t) && !is_endpoint.call(b_t)
-                 when :t_junction then is_endpoint.call(a_t) ^ is_endpoint.call(b_t)
-                 when :vertex_crossing then is_endpoint.call(a_t) && is_endpoint.call(b_t) && !a_outer && !b_outer
-                 when :vertex_t_junction then is_endpoint.call(a_t) && is_endpoint.call(b_t) && (a_outer ^ b_outer)
-                 else false
-                 end
-        assert!(expected,'classification changed: segment/vertex junction parameters inconsistent')
+        expected=type==:crossing ? (!is_endpoint.call(a_t) && !is_endpoint.call(b_t)) :
+                  (is_endpoint.call(a_t) ^ is_endpoint.call(b_t))
+        assert!(expected,'classification changed: crossing/T segment parameters inconsistent')
       end
       [a_id,b_id].each do |idx|
         item=records[idx]
@@ -131,7 +124,7 @@ module LinesToArcs3
       assert!(n<=2*MAX_COMPONENT_SEGMENTS,'connected component edge ceiling exceeded')
       degree=paths.values.flatten(1).count { |(p,q)| dist(p,junction)<=POINT_EPS_MM ||
                                                     dist(q,junction)<=POINT_EPS_MM }
-      expected_degree={crossing:4,t_junction:3,vertex_crossing:4,vertex_t_junction:3,aligned_endpoints_not_welded:2}.fetch(type)
+      expected_degree={crossing:4,t_junction:3,aligned_endpoints_not_welded:2}.fetch(type)
       assert!(degree==expected_degree,'junction degree inconsistent with approved relationship')
       {
         issue_id:issue.fetch(:id),type:type,connected_source_indices:[a_id,b_id].sort,

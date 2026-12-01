@@ -73,22 +73,6 @@ module LinesToArcs3
                          ((ia==0 && ib==a[:count]-1)||(ib==0 && ia==a[:count]-1)))
     end
 
-    def stroke_endpoint?(segment, parameter)
-      return true if parameter <= EPS && segment[:segment].zero?
-      parameter >= 1.0-EPS && segment[:segment] == segment[:count]-1
-    end
-
-    def segment_intersection_point(a,b)
-      p=a[:a];q=b[:a]
-      r=sub(a[:b],p);s=sub(b[:b],q)
-      denom=cross(r,s)
-      return nil if denom.abs <= EPS * Math.hypot(*r) * Math.hypot(*s)
-      qp=sub(q,p)
-      t=cross(qp,s)/denom
-      return nil unless t.finite?
-      [p[0]+r[0]*t,p[1]+r[1]*t,p[2]]
-    end
-
     def segment_relation(a,b)
       p=a[:a];q=b[:a]
       r=sub(a[:b],p);s=sub(b[:b],q)
@@ -114,15 +98,7 @@ module LinesToArcs3
       return nil unless t.between?(-EPS,1.0+EPS) && u.between?(-EPS,1.0+EPS)
       t_edge=t <= EPS || t >= 1.0-EPS
       u_edge=u <= EPS || u >= 1.0-EPS
-      if t_edge && u_edge
-        # Both source segments can meet at an internal polyline vertex. The
-        # whole-stroke endpoint pass below cannot see these internal contacts.
-        a_outer=stroke_endpoint?(a,t)
-        b_outer=stroke_endpoint?(b,u)
-        return nil if a_outer && b_outer
-        return :vertex_t_junction if a_outer ^ b_outer
-        return :vertex_crossing
-      end
+      return nil if t_edge && u_edge # endpoints are reviewed separately
       return :t_junction if t_edge || u_edge
       :crossing
     end
@@ -149,9 +125,6 @@ module LinesToArcs3
       end
       issues=[]
       visited={}
-      # Adjacent segment pairs may report the same junction at a shared vertex.
-      # Deduplicate one physical contact per stroke pair and quantized point.
-      seen_contacts={}
       grid.each_value do |bucket|
         bucket.each_with_index do |i,idx|
           bucket[(idx+1)..-1].each do |j|
@@ -163,14 +136,6 @@ module LinesToArcs3
             next if adjacent?(a,b)
             relation=segment_relation(a,b)
             next unless relation
-            if [:crossing,:t_junction,:vertex_crossing,:vertex_t_junction].include?(relation)
-              point=segment_intersection_point(a,b)
-              if point
-                contact_key=[a[:stroke],b[:stroke],*point.map { |v| (v / 1.0e-7).round }]
-                next if seen_contacts[contact_key]
-                seen_contacts[contact_key]=true
-              end
-            end
             relation=:self_intersection if a[:stroke]==b[:stroke]
             issue!(issues,relation,a[:stroke],b[:stroke],a[:segment],b[:segment])
           end
