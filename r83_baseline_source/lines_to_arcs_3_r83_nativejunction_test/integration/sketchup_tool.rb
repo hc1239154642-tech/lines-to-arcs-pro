@@ -228,6 +228,7 @@ module LinesToArcs3
           end
         else
           report = "跳过：#{Chinese.label(fit[:reason])}，#{points.length} 个点"
+          report += "；输入详情：#{fit[:detail]}" if fit[:detail]
           report += "，点号 #{fit[:index]} (#{fit[:deviation_mm].round(6)} mm)" if fit[:index] && fit[:deviation_mm]
           if fit[:reason] == :suspected_outlier && points.length <= 128
             reduced = FailureReducer.minimize(points, max_evaluations: 32, min_points: 4) do |subset|
@@ -241,6 +242,10 @@ module LinesToArcs3
       message = results.empty? ? '未找到可诊断的边链。' : results.first(14).join("\n")
       message += "\n……其余边链详见 Ruby 控制台" if results.length > 14
       UI.messagebox("线转弧 · 只读诊断\n#{message}")
+      collector_source = SketchUpCollector.method(:collect_selection).source_location
+      validator_source = HybridEngine.instance_method(:validate).source_location
+      puts("[Lines To Arcs beta.12 R8.3] VERSION=#{LinesToArcs3::VERSION}")
+      puts("[Lines To Arcs beta.12 R8.3] Collector=#{collector_source.inspect} Validator=#{validator_source.inspect}")
       puts("[Lines To Arcs beta.12 R8.3] 只读诊断：\n#{results.join("\n")}")
       true
     rescue StandardError => e
