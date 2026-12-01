@@ -19,7 +19,7 @@ if not BASELINE.is_file():
 
 entry = (SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb").read_text(encoding="utf-8")
 library = (EXT / "lib" / "lines_to_arcs3.rb").read_text(encoding="utf-8")
-entry_version = re.search(r"extension\.version\\s*=\\s*'([^']+)'", entry)
+entry_version = re.search(r"extension\.version\s*=\s*'([^']+)'", entry)
 library_version = re.search(r"VERSION\s*=\\s*'([^']+)'", library)
 if not entry_version or not library_version or entry_version.group(1) != library_version.group(1):
     raise SystemExit("R83 extension and internal module versions do not match")
