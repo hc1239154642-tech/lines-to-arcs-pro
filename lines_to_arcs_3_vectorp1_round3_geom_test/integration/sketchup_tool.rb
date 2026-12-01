@@ -220,6 +220,12 @@ module LinesToArcs3
         else
           report = "REJECT #{fit[:reason]}: #{points.length} points"
           report += ", point #{fit[:index]} (#{fit[:deviation_mm].round(6)} mm)" if fit[:index] && fit[:deviation_mm]
+          report += ", detail: #{fit[:detail]}" if fit[:detail]
+          if fit[:reason] == :invalid_input
+            type_counts = points.group_by { |point| point.class.name }.transform_values(&:length)
+            report += ", input_types: #{type_counts.inspect}"
+            report += ", first_point: #{points.first.inspect[0, 160]}" unless points.empty?
+          end
           if fit[:reason] == :suspected_outlier && points.length <= 128
             reduced = FailureReducer.minimize(points, max_evaluations: 32, min_points: 4) do |subset|
               engine.fit(subset, allow_composite: false)[:reason] == :suspected_outlier
