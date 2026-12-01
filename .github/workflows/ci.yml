@@ -35,3 +35,19 @@ jobs:
         run: ruby -I . tests/test_hybrid_engine_point_input.rb
       - name: Vector mathematics regression
         run: ruby -I . tests/test_vector_p1_mathematics.rb
+  build-host-test-rbz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify TEST-only RBZ
+        run: python scripts/build_point3d_host_test_rbz.py
+      - name: Upload SketchUp host test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: LTA-Point3D-SketchUp-2026-HostTest-TEST-ONLY
+          path: |
+            dist/*.rbz
+            dist/*.sha256
+            dist/*.manifest.json
+          if-no-files-found: error
+          retention-days: 14
