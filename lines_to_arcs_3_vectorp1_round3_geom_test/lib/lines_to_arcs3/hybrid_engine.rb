@@ -30,8 +30,6 @@ module LinesToArcs3
     end
 
     def fit(points, allow_composite: true)
-      # Normalize SketchUp Geom::Point3d-like values at the adapter boundary.
-      # All downstream math and diagnostics receive plain finite millimetre arrays.
       normalized_points = validate(points)
       result = fit_core(normalized_points, allow_composite: allow_composite)
       diagnostic = ProjectionDiagnostics.analyze(normalized_points, fitted: result)
@@ -118,28 +116,38 @@ module LinesToArcs3
 
     private
 
+    # Contract: coordinate arrays already use millimetres. SketchUp Point3d
+    # exposes Length coordinates in internal inches, so convert those explicitly.
     def validate(points)
       raise ArgumentError, 'points must be an Array' unless points.is_a?(Array)
 
       points.each_with_index.map do |point, index|
-        coordinates =
-          if point.is_a?(Array)
-            point
-          elsif point.respond_to?(:x) && point.respond_to?(:y) && point.respond_to?(:z)
-            [point.x, point.y, point.z]
-          else
-            raise ArgumentError,
-                  "point[#{index}] must be [x,y,z] or expose x/y/z (got #{point.class})"
+        if point.is_a?(Array)
+          coordinates = point
+          values = coordinates.map { |value| finite_number!(value, index) }
+        elsif point.respond_to?(:x) && point.respond_to?(:y) && point.respond_to?(:z)
+          coordinates = [point.x, point.y, point.z]
+          values = coordinates.map do |value|
+            converted = value.respond_to?(:to_mm) ? value.to_mm : value
+            finite_number!(converted, index)
           end
-
-        unless coordinates.length == 3 &&
-               coordinates.all? { |value| value.is_a?(Numeric) && value.finite? }
+        else
           raise ArgumentError,
-                "point[#{index}] must contain exactly 3 finite numeric coordinates"
+                "point[#{index}] must be [x,y,z] in mm or expose x/y/z (got #{point.class})"
         end
 
-        coordinates.map(&:to_f)
+        unless values.length == 3
+          raise ArgumentError, "point[#{index}] must contain exactly 3 finite numeric coordinates"
+        end
+        values
       end
+    end
+
+    def finite_number!(value, index)
+      unless value.is_a?(Numeric) && value.finite?
+        raise ArgumentError, "point[#{index}] contains a non-finite or non-numeric coordinate"
+      end
+      value.to_f
     end
 
     def fit_line(points)
