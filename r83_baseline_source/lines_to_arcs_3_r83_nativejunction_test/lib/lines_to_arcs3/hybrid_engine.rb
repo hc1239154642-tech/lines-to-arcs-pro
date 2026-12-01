@@ -111,9 +111,23 @@ module LinesToArcs3
     private
 
     def validate(points)
-      raise ArgumentError,'points must be an Array' unless points.is_a?(Array)
-      raise ArgumentError,'non-finite or invalid 3D point' unless points.all? { |p| SpatialMath.finite_point?(p) }
-      points.map { |p| p.map(&:to_f) }
+      raise ArgumentError, "points must be an Array (got #{points.class})" unless points.is_a?(Array)
+      points.each_with_index do |point, index|
+        unless point.is_a?(Array) && point.length == 3
+          shape = point.respond_to?(:length) ? "length=#{point.length}" : 'no coordinate length'
+          raise ArgumentError, "point[#{index}] must be a 3-value Array (got #{point.class}, #{shape})"
+        end
+        invalid = point.each_with_index.reject do |value, _axis|
+          value.is_a?(Numeric) && value.real? && value.finite?
+        end
+        unless invalid.empty?
+          detail = invalid.map { |value, axis| "#{%w[X Y Z][axis]}=#{value.class}" }.join(', ')
+          raise ArgumentError, "point[#{index}] has non-finite or non-real coordinate(s): #{detail}"
+        end
+      end
+      points.map { |point| point.map(&:to_f) }
+    rescue NoMethodError, RangeError => e
+      raise ArgumentError, "point conversion failed: #{e.class}: #{e.message}"
     end
 
     def fit_line(points)
