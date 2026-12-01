@@ -1,0 +1,104 @@
+{
+  "schema": "lta-unified-precision-topology-contract-v1",
+  "status": "DESIGN_ONLY",
+  "applies_to": [
+    "raster_image",
+    "vector_pdf",
+    "vector_svg",
+    "vector_dxf",
+    "sketchup_edges",
+    "3d_curves"
+  ],
+  "locked_policy": {
+    "fitting": "hybrid",
+    "endpoint": "strict",
+    "outlier": "reject",
+    "max_end_to_end_error_mm": 0.1,
+    "unknown_values": "null_not_zero",
+    "lossy_final_downsampling": false,
+    "auto_connect_ambiguous_topology": false,
+    "native_entity_readback_required": true
+  },
+  "coordinates": {
+    "calibrated_work_unit": "mm",
+    "preserve_source_coordinates": true,
+    "preserve_source_frame": true,
+    "two_d_to_three_d_requires_explicit_plane": true,
+    "three_d_projection_must_be_labeled_as_projection": true,
+    "nonuniform_affine_circle_policy": "reclassify_as_ellipse_or_refit_with_certificate"
+  },
+  "error_budget": {
+    "accumulation": "conservative_linear_sum_after_transform_propagation",
+    "formula": "E_total = E_loc + E_parse + E_flat + E_fit + E_transform + E_manual + E_topology + E_tess + E_host + E_scale + E_source",
+    "require_all_applicable_terms_known_for_full_pass": true,
+    "digital_and_physical_certificates_separate": true,
+    "statistical_rss_cannot_replace_deterministic_gate": true
+  },
+  "error_terms": [
+    "E_loc_mm",
+    "E_parse_mm",
+    "E_flat_mm",
+    "E_fit_mm",
+    "E_transform_mm",
+    "E_manual_mm",
+    "E_topology_mm",
+    "E_tess_mm",
+    "E_host_mm",
+    "E_scale_mm",
+    "E_source_mm"
+  ],
+  "semantic_thresholds": {
+    "raster_pixel_quantization": "sqrt(2)/2 * mm_per_pixel; excludes skeleton localization error",
+    "vector_flatness_target_mm": 0.002,
+    "paper_aspect_mismatch_reject_ratio": 0.005,
+    "topology_candidate_radius": "derived from endpoint localization bounds and transform/numeric bounds",
+    "manual_snap_max_mm": "min(0.10, remaining_end_to_end_budget)",
+    "numeric_predicates": "adaptive_scale_dependent_robust_predicates",
+    "minimum_feature_length": "never silently discard; below resolvable/host limit => explicit unresolved/reject",
+    "minimum_native_edge_length_mm": null,
+    "native_weld_test": "same Sketchup::Vertex object identity and correct incident Edge degree"
+  },
+  "topology_decisions": [
+    "KEEP_SEPARATE",
+    "CONNECT_AND_SPLIT",
+    "REJECT",
+    "DEFER",
+    "BRIDGE_OR_OVERPASS_WITH_3D_EVIDENCE"
+  ],
+  "topology_classes": [
+    "endpoint_endpoint",
+    "endpoint_on_interior",
+    "crossing",
+    "self_intersection",
+    "collinear_overlap",
+    "near_gap",
+    "coincident_not_welded",
+    "spatial_crossing",
+    "unresolved"
+  ],
+  "native_output": {
+    "line": "Sketchup::Edge",
+    "arc": "native Sketchup::ArcCurve",
+    "circle": "native Sketchup::ArcCurve or verified host-native circular curve",
+    "freeform": "editable Curve/Edge chain with its own certified tessellation bound",
+    "connection": "same Entities context, actual shared Vertex identity, incident Edge readback"
+  },
+  "certification_states": [
+    "UNCALIBRATED",
+    "INCOMPLETE",
+    "GEOMETRY_PASS",
+    "TOPOLOGY_REVIEW_REQUIRED",
+    "TOPOLOGY_PASS",
+    "NATIVE_READBACK_PASS",
+    "HOST_ACCEPTED",
+    "REJECTED"
+  ],
+  "release_gates": {
+    "pure_ruby": "separate",
+    "python_parser": "separate",
+    "sketchup_mock": "separate",
+    "sketchup_2026_windows_host": "mandatory_for_stable",
+    "independent_review": "mandatory_for_stable",
+    "undo_redo_save_reopen": "mandatory_for_stable"
+  }
+}

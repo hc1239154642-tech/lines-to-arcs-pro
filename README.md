@@ -33,7 +33,9 @@
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
-**最新 R8.3 开发候选：Lines To Arcs 3.0.0-beta.12-r8-test.3（TEST，Windows 实机未验收）**。R8.2 逐交叉点关系判定及 R8.1 历史版本均保留在独立分支。C 连接请求在当前版本仅对**单个已确认的线性交叉/T 字/精确共端点**尝试原生 Vertex 重建；成功必须回读同一 Vertex 和分支度。圆弧拆分、多交点和闭合路径仍明确拒绝。[R8.3 原生重建及实机验收说明](docs/R83_NATIVE_JUNCTION.md)。
+**最新 R8.3 开发候选：Lines To Arcs 3.0.0-beta.12-r8-test.3（TEST，Windows 实机未验收）**。
+
+**R8.4 统一精度与拓扑标准（规格阶段，尚未进入代码实现）**：[统一精度与拓扑标准](docs/UNIFIED_PRECISION_TOPOLOGY_STANDARD_ZH.md) · [机器可读契约](docs/UNIFIED_PRECISION_TOPOLOGY_CONTRACT.json) · [验收矩阵](docs/UNIFIED_PRECISION_TOPOLOGY_TEST_MATRIX.md)。唯一 0.10mm 总预算；像素/解析/拟合/变换/人工修正/拓扑/实体回读按路径记账；UNKNOWN 不当作 0；候选交点不自动焊接。R8.4 本轮仅建立规格，不修改运行时代码、不生成安装包。R8.2 逐交叉点关系判定及 R8.1 历史版本均保留在独立分支。C 连接请求在当前版本仅对**单个已确认的线性交叉/T 字/精确共端点**尝试原生 Vertex 重建；成功必须回读同一 Vertex 和分支度。圆弧拆分、多交点和闭合路径仍明确拒绝。[R8.3 原生重建及实机验收说明](docs/R83_NATIVE_JUNCTION.md)。
 
 **R8 开发候选：Lines To Arcs 3.0.0-beta.12-r8-test.1（TEST，实机未验收）**；beta.7 基线和 beta.8–beta.11 历史分支保持不变。
 
