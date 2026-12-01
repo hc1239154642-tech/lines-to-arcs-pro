@@ -1,0 +1,36 @@
+name: R83 source regressions and TEST RBZ
+on:
+  push:
+    branches: [fix/r83-baseline-source-recovery]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  r83-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Syntax check exact recovered R83 Ruby source
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do ruby -c "$file" >/dev/null; done < <(find r83_baseline_source -type f -name '*.rb' -print0)
+      - name: R83 targeted regression tests
+        run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_regressions.rb
+      - name: Verify R83 source version, Chinese labels and icons
+        run: python scripts/build_r83_test_rbz.py
+      - name: Upload beta.12 R83Fix1 TEST package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lines-To-Arcs-beta12-R83Fix1-ZH-TEST
+          path: |
+            dist/*.rbz
+            dist/*.sha256
+            dist/*.manifest.json
+          if-no-files-found: error
+          retention-days: 30
