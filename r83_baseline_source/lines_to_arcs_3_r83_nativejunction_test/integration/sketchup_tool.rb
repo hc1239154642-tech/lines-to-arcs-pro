@@ -241,7 +241,7 @@ module LinesToArcs3
       message = results.empty? ? '未找到可诊断的边链。' : results.first(14).join("\n")
       message += "\n……其余边链详见 Ruby 控制台" if results.length > 14
       UI.messagebox("线转弧 · 只读诊断\n#{message}")
-      puts("[Lines To Arcs beta.12 R8.3] 只读诊断：\n#{results.join("\n")}")
+      puts("[Lines To Arcs beta.7] 只读诊断：\n#{results.join("\n")}")
       true
     rescue StandardError => e
       UI.messagebox("只读诊断失败。 #{Chinese.error(e)}")
