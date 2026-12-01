@@ -2,6 +2,7 @@ from pathlib import Path
 import hashlib
 import json
 import re
+import shutil
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,12 @@ with zipfile.ZipFile(BASELINE) as z:
     if len(names) != len(set(names)):
         raise SystemExit("Duplicate archive paths in R83 baseline")
     z.extractall(OUT)
+
+# Commit an exact source snapshot beside the recovery tooling. Never use beta.7 files.
+REPO_SOURCE = ROOT / 'r83_baseline_source'
+if REPO_SOURCE.exists():
+    shutil.rmtree(REPO_SOURCE)
+shutil.copytree(OUT, REPO_SOURCE)
 
 text_files = []
 for p in OUT.rglob("*"):
