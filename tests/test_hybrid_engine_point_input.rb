@@ -4,6 +4,11 @@ require_relative '../lines_to_arcs_3_vectorp1_round3_geom_test/lib/lines_to_arcs
 
 class HybridEnginePointInputTest < Minitest::Test
   Point3D = Struct.new(:x, :y, :z)
+  LengthCoordinate = Struct.new(:millimeters) do
+    def to_mm
+      millimeters
+    end
+  end
 
   def setup
     @engine = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false)
@@ -32,6 +37,18 @@ class HybridEnginePointInputTest < Minitest::Test
     result = @engine.fit(points)
     assert result[:accepted], result.inspect
     assert_equal 25, result[:source_point_count]
+  end
+
+  def test_point3d_length_coordinates_are_converted_from_inches_to_mm
+    points = Array.new(25) do |i|
+      mm = i.to_f
+      Point3D.new(LengthCoordinate.new(mm), LengthCoordinate.new(0.0),
+                  LengthCoordinate.new(0.0))
+    end
+    result = @engine.fit(points)
+    assert result[:accepted], result.inspect
+    assert_equal 25, result[:source_point_count]
+    assert_in_delta 24.0, result[:end_point][0] - result[:start_point][0], 1.0e-8
   end
 
   def test_invalid_point_reports_exact_index_and_count
