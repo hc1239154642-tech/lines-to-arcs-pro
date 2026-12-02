@@ -41,7 +41,7 @@ class R83RegressionsTest < Minitest::Test
     result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
     assert_equal false, result[:accepted]
     assert_equal :invalid_input, result[:reason]
-    assert_match(/point\\[17\\]/, result[:detail])
+    assert_match(/point\[17\]/, result[:detail])
     assert_match(/Y=Float/, result[:detail])
   end
 
