@@ -3,6 +3,7 @@ require_relative 'precision_standard'
 require_relative 'spatial_math'
 require_relative 'curve_deviation'
 require_relative 'projection_diagnostics'
+require_relative 'equal_chord_arc_fit'
 require_relative 'bspline_fit'
 require_relative 'helix_fit'
 require_relative 'composite_segmenter'
@@ -48,6 +49,12 @@ module LinesToArcs3
       return failure(:insufficient_points) if pts.length<2
       spike=detect_spike(pts)
       return failure(:suspected_outlier, index: spike[:index], deviation_mm: spike[:deviation]) if spike
+
+      # Fast path learned from the supplied SU Lines To Arcs sample.
+      # It is opportunistic only: strict source-to-curve certification must pass
+      # before this candidate can bypass the general fitting strategies.
+      equal_chord = EqualChordArcFit.fit(pts, tolerance_mm: @options[:tolerance_mm])
+      return equal_chord if equal_chord && equal_chord[:accepted]
 
       if SpatialMath.distance(pts.first,pts.last) <= 1.0e-8 && pts.length>=6
         closed=@circle_engine.fit_closed(pts)
