@@ -45,6 +45,22 @@ class R83RegressionsTest < Minitest::Test
     assert_match(/Y=Float/, result[:detail])
   end
 
+
+  def test_geometry_execution_type_error_is_not_misreported_as_invalid_input
+    original = LinesToArcs3::CurveDeviation.method(:certify_line)
+    LinesToArcs3::CurveDeviation.define_singleton_method(:certify_line) do |_points, _model|
+      raise TypeError, 'injected certificate argument failure'
+    end
+    points = Array.new(25) { |i| [i * 10.0, 0.0, 0.0] }
+    result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
+    assert_equal false, result[:accepted]
+    assert_equal :fit_execution_error, result[:reason]
+    assert_equal :geometry_fit_or_certification, result[:failure_stage]
+    assert_match(/injected certificate argument failure/, result[:detail])
+  ensure
+    LinesToArcs3::CurveDeviation.define_singleton_method(:certify_line, original) if original
+  end
+
   def test_exact_crossing_at_two_internal_polyline_vertices_is_not_lost_or_duplicated
     result = LinesToArcs3::TopologyReview.analyze(crossing_records)
     assert_equal 1, result[:issues].length, result[:issues].inspect
@@ -125,7 +141,7 @@ class R83RegressionsTest < Minitest::Test
     library = File.read(File.join(ROOT, 'lib/lines_to_arcs3.rb'), encoding: 'UTF-8')
     entry_version = entry[/extension\.version\s*=\s*'([^']+)'/, 1]
     library_version = library[/VERSION\s*=\s*'([^']+)'/, 1]
-    assert_equal '3.0.0-beta.12-r8-test.6', entry_version
+    assert_equal '3.0.0-beta.12-r8-test.7', entry_version
     assert_equal entry_version, library_version
   end
 end
