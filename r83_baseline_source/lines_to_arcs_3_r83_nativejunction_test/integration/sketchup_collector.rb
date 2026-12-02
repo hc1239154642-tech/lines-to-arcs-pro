@@ -163,5 +163,42 @@ module LinesToArcs3
       world = point.transform(transform)
       [world.x.to_mm.to_f, world.y.to_mm.to_f, world.z.to_mm.to_f]
     end
+
+    # Read-only evidence for the historic "25 points invalid" report.
+    # Never repairs, drops, coerces, or reorders source coordinates.
+    def point_diagnostics(points)
+      return { container_class: points.class.name, point_count: nil, valid: false } unless points.is_a?(Array)
+      bad = []
+      duplicates = 0
+      previous = nil
+      points.each_with_index do |point, index|
+        unless point.is_a?(Array) && point.length == 3
+          bad << { index: index, point_class: point.class.name, shape: point.respond_to?(:length) ? point.length : nil }
+          next
+        end
+        invalid_axes = point.each_with_index.filter_map do |value, axis|
+          axis_name = %w[X Y Z][axis]
+          [axis_name, value.class.name, value.inspect] unless value.is_a?(Numeric) && value.real? && value.finite?
+        end
+        bad << { index: index, invalid_axes: invalid_axes } unless invalid_axes.empty?
+        duplicates += 1 if previous == point
+        previous = point
+      end
+      numeric = points.select { |p| p.is_a?(Array) && p.length == 3 && p.all? { |v| v.is_a?(Numeric) && v.real? && v.finite? } }
+      bounds = if numeric.empty?
+        nil
+      else
+        3.times.map { |axis| [numeric.map { |p| p[axis].to_f }.min, numeric.map { |p| p[axis].to_f }.max] }
+      end
+      { container_class: points.class.name, point_count: points.length,
+        point_classes: points.first(3).map { |p| p.class.name },
+        coordinate_classes: points.first(3).map { |p| p.respond_to?(:map) ? p.map { |v| v.class.name } : nil },
+        invalid_points: bad.first(12), invalid_point_count: bad.length,
+        consecutive_duplicate_count: duplicates, bounds_mm: bounds,
+        first_point: points.first, last_point: points.last, valid: bad.empty? }
+    rescue StandardError => e
+      { container_class: points.class.name, point_count: points.respond_to?(:length) ? points.length : nil,
+        valid: false, diagnostic_error: "#{e.class}: #{e.message}" }
+    end
   end
 end
