@@ -8,7 +8,8 @@ BASELINE = ROOT / "releases" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
 DIST = ROOT / "dist"
 NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R2"
 RBZ = DIST / f"{NAME}.rbz"
-IDENTITY_NAME = "BUILD-IDENTITY.json"
+IDENTITY_NAME = "lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json"
+IDENTITY_FILE = "BUILD-IDENTITY.json"
 
 def sha256(data): return hashlib.sha256(data).hexdigest()
 def git(*args): return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
@@ -86,7 +87,7 @@ with zipfile.ZipFile(RBZ) as z:
 
 package_sha = sha256(RBZ.read_bytes())
 (DIST / f"{NAME}.sha256").write_text(f"{package_sha}  {RBZ.name}\n", encoding="utf-8")
-(DIST / IDENTITY_NAME).write_bytes(identity_bytes)
+(DIST / IDENTITY_FILE).write_bytes(identity_bytes)
 (DIST / f"{NAME}.manifest.json").write_text(json.dumps({
     "package": RBZ.name, "package_sha256": package_sha, "package_bytes": RBZ.stat().st_size,
     "source_commit": commit, "source_tree": tree, "build_identity": IDENTITY_NAME,

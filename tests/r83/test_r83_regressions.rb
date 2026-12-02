@@ -222,6 +222,7 @@ class R83RegressionsTest < Minitest::Test
     assert_equal '3.0.0-beta.12-r8-test.9', entry_version
     assert_equal entry_version, library_version
   end
+
   def test_diagnose_selection_caches_collected_chains_before_all_consumers
     source = File.read(File.join(ROOT, 'integration/sketchup_tool.rb'), encoding: 'UTF-8')
     method_body = source.split('def diagnose_selection', 2).last.split('def preview_selection', 2).first
