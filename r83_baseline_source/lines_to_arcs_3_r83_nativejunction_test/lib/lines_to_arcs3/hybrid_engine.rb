@@ -50,9 +50,7 @@ module LinesToArcs3
       spike=detect_spike(pts)
       return failure(:suspected_outlier, index: spike[:index], deviation_mm: spike[:deviation]) if spike
 
-      # Fast path learned from the supplied SU Lines To Arcs sample.
-      # It is opportunistic only: strict source-to-curve certification must pass
-      # before this candidate can bypass the general fitting strategies.
+      # Opportunistic equal-chord geometry fast path; never bypasses strict certification.
       equal_chord = EqualChordArcFit.fit(pts, tolerance_mm: @options[:tolerance_mm])
       return equal_chord if equal_chord && equal_chord[:accepted]
 
