@@ -1,0 +1,33 @@
+name: R83 baseline recovery (no beta.7 fallback)
+permissions:
+  contents: write
+on:
+  workflow_dispatch:
+jobs:
+  recover-r83-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover and inspect exact R83 RBZ source
+        run: python scripts/recover_r83_baseline.py
+      - name: Commit exact recovered R83 source snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add r83_baseline_source
+          if ! git diff --cached --quiet; then
+            git commit -m 'baseline: restore exact beta.12 R83 runtime source from RBZ'
+            git push
+          fi
+      - name: Upload recovered R83 source and audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lines-To-Arcs-beta12-R83-Recovered-Source
+          path: |
+            dist/r83_recovered/**
+            dist/R83_BASELINE_RECOVERY_REPORT.json
+          if-no-files-found: error
+          retention-days: 30

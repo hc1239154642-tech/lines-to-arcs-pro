@@ -85,6 +85,10 @@ Hybrid 拟合 + strict 端点 + reject 异常
 
 ## 🧪 运行测试与区分证据
 
+R83 当前 R2 宿主验收脚本额外包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
+
+R83 当前 R2 宿主验收脚本额外包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
+
 ```powershell
 # 在仓库根目录；Python 3 / Ruby 环境须自行安装
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -109,7 +113,7 @@ lines-to-arcs-pro/
 └── docs/                                       # 使用、架构、开发与复盘
 ```
 
-原始 beta.7 源码 ZIP 因 GitHub 单次上传限制以无损分片保存：执行 `python scripts/reassemble_beta7_source.py` 并验证 SHA-256，详见 [回退说明](immutable_baselines/README.md)。
+历史 beta.7 源码 ZIP 因 GitHub 单次上传限制以无损分片保存，仅供对应历史版本考证与回退；**不得作为当前 R83 的开发、恢复或构建来源**。当前 SketchUp 曲线重建基线固定为 `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`，构建时必须核对该 RBZ 的 SHA-256 与包内 BUILD-IDENTITY。历史分片重组说明见 [回退说明](immutable_baselines/README.md)。
 
 ## 📚 开发复盘、工作流与问题报告
 
