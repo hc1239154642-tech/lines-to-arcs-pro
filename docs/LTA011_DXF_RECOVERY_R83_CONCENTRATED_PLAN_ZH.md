@@ -1,0 +1,290 @@
+# LTA-011｜DXF 导入、拓扑焊接与原生曲线恢复｜R83 集中开发计划
+
+- 计划版本：R1.0
+- 日期：2026-12-03
+- 唯一产品基线：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
+- 集成起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
+- 计划分支：`feature/lta011-dxf-recovery-r83`
+- 交付级别：DEV → TEST-ONLY；SketchUp 2026 Windows 实机验收前禁止 Stable
+- 执行方法：Software Development Audit Skill V1.8.2、V1.8 多支线调度、V1.8.1 测试夹具一致性、三轮 R1/R2/R3 审查
+
+## 0. 第一性原则与完成定义
+
+用户要解决的不是“把 DXF 线段连起来”，而是把 CAD 中有明确几何语义的对象，在 SketchUp 导入后恢复为正确、可编辑、可回读、可撤销的几何。
+
+必须同时提供两条输入路径：
+
+1. **原始 DXF 语义恢复（优先路径）**：直接解析 DXF 中的 LINE、ARC、CIRCLE、多段线 Bulge 等实体，保留实体身份、原始中心/半径/角度/法向/图层/颜色/单位；有原始语义时不得先把它退化成无属性折线再猜圆弧。
+2. **SketchUp 已导入断线恢复（兼容路径）**：用户已经通过 SketchUp 或第三方插件导入 DXF，模型只剩分段 Edge 时，从选定群组/组件/Edge 读取真实拓扑，进行保守端点聚类、候选焊接、曲线识别和原生重建。
+
+完成必须到用户真实入口：选 DXF / 选已导入群组 → 单位确认/图层过滤 → 预览焊接与恢复候选 → 确认 → 独立输出群组/事务 → ArcCurve/Curve/Edge 回读 → Undo/Redo、保存重开、原模型完整性。源码存在、模拟测试、构建成功均不能替代宿主验收。
+
+## 1. 基线与现有资产核查结论
+
+### 1.1 唯一基线
+
+只允许从 beta.12 R83 代码与资源继续开发。保留中文界面、原工具栏图标、R83 Hybrid、端点 strict、0.10 mm 全链路误差预算、拓扑保护、SketchUp 原生构建与事务。不得将 beta.7 TEST 的入口、Ruby 命名空间、Builder 或 UI 整包覆盖进 R83。
+
+### 1.2 已发现可复用资产
+
+主线当前存在：
+- `lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py`：外部 Python 矢量解析器；当前 `dxf_extract` 已处理 LINE、ARC、CIRCLE、LWPOLYLINE（含正负 Bulge）、INSUNITS、图层可见性、颜色、边界及 JSON 输出。
+- `tests/test_vector_p1_extract.py`：实际 DXF 样件测试，覆盖原生圆、弧、Bulge、直线和拒绝样本。
+- `tests/test_round3_geometry_boundaries.py`：隐藏/冻结图层、单位缺失、非 WCS 法向等 DXF 边界样本。
+- `docs/LTA011_阶段实施矩阵与质量门槛.md`、`docs/ARCHITECTURE_ZH.md`：已有矢量输入架构和阶段说明。
+
+重要差异：阶段矩阵称 DXF 尚未开发，但解析器与测试代码已经存在。正确状态应拆成 SOURCE_PRESENT / TEST_PRESENT / R83_NOT_INTEGRATED / HOST_NOT_VERIFIED；不得重复实现，也不得把旧 beta.7 命名的独立 TEST 入口视为 R83 已集成。
+
+### 1.3 现有解析器已知边界（不是已修复项）
+
+当前可见实现对 ARC/CIRCLE 使用通用 `elliptical_arc` 记录表达；当前 DXF 路径明确拒绝非 WCS 圆弧法向、非平面实体；可见代码未见传统 POLYLINE、INSERT/Block 递归、ELLIPSE、SPLINE 的完整支持。必须通过逐实体样本和调用链复核确认，不能根据 README 或实体名称宣称支持。Python 依赖 ezdxf 不得未经许可与版本核验直接捆入 RBZ。
+
+## 2. 公共契约先行（所有支线必须遵守）
+
+### 2.1 CanonicalVectorDocument / CanonicalPath
+
+输入适配器不得各自创建拟合器。统一输出以下概念字段：
+- document：schema/version、source_sha256、source_format、单位状态、毫米转换依据、原始文件名、坐标系、WCS/OCS/块变换信息、警告与拒绝计数。
+- path：稳定 source_id、handle/实体来源、layer、颜色、线宽/样式（能可靠读取时）、closed、原始拓扑、ordered segments、source provenance。
+- segment：type（line / circular_arc / ellipse_arc / cubic / spline 等）、精确端点、控制点或解析参数、法向/平面、圆心/半径/起止角/有向扫掠、原始 Bulge。
+- status：converted / preserved / rejected / requires_manual_review；任何路径都必须有终态，禁止静默丢失。
+
+圆弧在公共契约中必须有明确 `circular_arc` 语义，不能因为旧 schema 使用 `elliptical_arc` 就把圆和椭圆混为一谈。保留原始 DXF 参数与变换前后坐标，支持追溯。
+
+### 2.2 坐标和单位
+
+- 明确区分 DXF WCS、实体 OCS、INSERT 块局部坐标、SketchUp 群组/组件局部坐标和世界坐标。
+- INSUNITS 有值时映射并记录；INSUNITS=0、缺失或不受支持时必须要求用户明确选择单位，不得猜测。
+- 统一在计算边界、距离、焊接容差和拟合前转换为 mm；禁止先算局部距离后混用单位。
+- OCS/任意法向圆弧需正确转换为 WCS 3D 圆平面；不能正确证明时拒绝并报告，不可静默压平 Z。
+- 非均匀缩放/剪切会把圆变成椭圆；禁止继续声称原生圆弧。可保留椭圆路径或要求人工处理。
+
+### 2.3 焊接策略
+
+焊接是拓扑操作，不是拟合操作。必须分成候选、预览、确认和提交：
+- 精确重合点：可直接作为同一拓扑候选，但仍检查来源对象/群组边界。
+- 近邻端点：依据用户明确容差产生候选；默认不擅自合并。提供绝对 mm 容差与相对尺度诊断，二者不可混用。
+- 端点-线段内部：单独列为 T 连接候选；需分割目标边并复核面/邻接，不等同于端点焊接。
+- 线段内部交叉：不自动焊接；显示交点并要求用户选择连接、跨越或保持独立。
+- 重复/重叠线：独立检测，先比较几何和属性；不因坐标近似就静默删除。
+- 分支度数 >2、闭环、多重连接和不同图层相交：保留拓扑语义，交由规则或人工确认。
+- 保留原始端点、焊接映射、容差、拒绝理由和每次修改的 provenance。
+
+## 3. 四个集中开发批次
+
+批次不是例行小补丁交付。每批内部连续完成多个节点、测试、修复和检查点；除确需 Windows SketchUp 实测的单一 TEST-ONLY 候选包外，不制作中间安装包。
+
+### BATCH 01｜源码归集、公共契约、DXF 解析器 R83 适配
+
+目标：把现有 DXF 解析能力迁入 R83 独立适配层，建立唯一数据契约，不碰 R83 Hybrid/Builder 数值核心。
+
+支线 A — DXF Adapter（文件写入所有者：`integration/dxf_adapter.rb` 与新增 parser adapter 文件）
+- 对现有 `vector_p1_extract.py` 做函数级审计：输入安全、单位、可见性、实体类型、OCS、异常与性能。
+- 迁移/包装解析输出为 CanonicalVectorDocument；保留 source handle、layer、颜色和原始参数。
+- 第一优先：LINE、ARC、CIRCLE、LWPOLYLINE Bulge；第二优先：POLYLINE、INSERT/Block 递归、ELLIPSE、SPLINE 的明确支持或拒绝。
+- 正负 Bulge、跨 0° 圆弧、整圆、零长度、极大坐标、负比例、镜像、重复 Handle 均建立最小样例。
+- 解析器和 Ruby 插件之间使用固定 JSON schema/version、输入/输出文件 SHA、唯一任务 ID；Python 进程失败不留下可被误读的旧 JSON。
+
+支线 B — 来源与单位/坐标契约（公共契约唯一所有者）
+- INSUNITS、用户覆盖单位、WCS/OCS、Z 标高、INSERT transform、轴向和 handedness。
+- 对未定义单位停止比例推断；显示“单位未知”，用户选择 MM/M/IN/CM/FT 后重新预览。
+- 非均匀变换、剪切和非平面数据采用明确的 ellipse/preserve/reject 分流。
+
+支线 C — 真值夹具与解析器对抗测试（只读测试写集）
+- 真实 ezdxf 生成样件 + 手工固定 DXF 文本样件双来源。
+- 校验解析结果与 DXF 原始实体参数，不只校验 JSON 数量。
+- 对缺失图层、隐藏/冻结、不可见、未知实体、损坏文件、超大文件、无单位和恶意输入做拒绝测试。
+
+BATCH 01 退出条件：
+- R83 正式入口能读取 DXF 并输出 canonical 数据；旧 P1 插件不参与加载。
+- 所有输入路径有状态，源对象数、解析数、忽略数、拒绝数可核对。
+- 单位与坐标无猜测；DXF 原始圆弧保留解析语义。
+- 解析测试与现有 R83 Edge 输入测试并存，旧 UI/图标/算法无退化证据。
+
+### BATCH 02｜端点焊接、拓扑修复与双输入汇流
+
+目标：支持直接 DXF 路径及“已导入 SketchUp 断线”路径共享拓扑服务。
+
+支线 D — SketchUp Edge Collector / Imported DXF Group
+- 读取选定 Group、ComponentInstance、Edge；保持实例路径和 transformation。
+- 检测链、闭环、分支、未选邻接边、面边界、已有 ArcCurve；保护非目标实体。
+- 导入后群组作为隔离目标；禁止未经用户选择递归修改整个模型或组件定义。
+
+支线 E — Endpoint Weld Engine
+- 空间哈希/网格索引避免 O(n²) 全量端点配对；候选距离精确计算。
+- 精确合并、近邻吸附、T 形分割、交叉节点和重复边分开处理。
+- 每次候选显示移动距离、源点/目标点、所属实体、图层、邻接度数和潜在分支影响。
+- 焊接容差是拓扑容差，不等于 0.10 mm 曲线拟合误差；用户未给出容差时先提供诊断与候选，不自动写入。
+- 任何会改变闭环、产生分支、连接不同语义对象或影响 Face 的候选默认人工确认。
+
+支线 F — 拓扑真值和故障注入
+- 端点端点、端点内部、内部交叉、T 字、X 字、近邻但不相连、不同 Z、重复线、闭环、分支、组件嵌套。
+- 检查顶点度数、连通分量、边数、端点数、闭合性和几何位移；焊接前后生成拓扑摘要。
+- 源群组只读保护；失败/取消后源 Edge、Face、属性和实例变换保持不变。
+
+BATCH 02 退出条件：
+- 两种输入路径进入同一拓扑契约；拓扑服务不自行做圆拟合。
+- 所有焊接有预览、明确容差、可撤销记录；歧义连接不自动处理。
+- 复杂度、内存和大图纸性能达到预设阈值；阈值先定义再实测。
+
+### BATCH 03｜曲线语义恢复、R83 Hybrid 认证、原生构建
+
+目标：优先保留 DXF 原始曲线语义；只有原始语义丢失时才进行拟合推断。
+
+支线 G — Analytic Curve Reconstruction
+- DXF ARC/CIRCLE/Bulge 直接恢复中心、半径、法向、起止角、扫掠方向和闭合状态。
+- 原生解析证书与拟合证书分开记录；原始解析准确对象不必降级成采样折线再拟合。
+- 多段线按每一段类型恢复 line + arc 的复合链；相邻段端点和切向连续性单独检查。
+- 圆弧拟合仅用于已丢失 CAD 语义的 SketchUp Edge 链，进入 R83 Hybrid 与统一 0.10 mm 总误差认证。
+- 不能通过误差/拓扑门禁的对象拒绝或 preserve，不放宽容差。
+
+支线 H — Native SketchUp Builder Integration
+- 原生圆弧输出 ArcCurve；整圆回读 ArcCurve；直线保留 Edge；多段线可组织 Curve；椭圆/Spline 依能力采用可编辑 Edge/Curve 近似并标注非原生 NURBS。
+- 原生实体回读圆心、半径、法向、扫掠、端点、Edge 数和闭合性；ArcCurve 数量必须核验，零 ArcCurve 不得 PASS。
+- 图层/颜色/线宽/材料/属性映射；保存 source_id 与 DXF handle provenance。
+- 变换前后世界坐标一致；非均匀缩放/镜像/剪切不能假装是普通圆弧。
+
+支线 I — Precision / Differential Tests
+- 原始 DXF 解析参数与 SU 输出回读差分；端点、圆心、半径、法向、扫掠角、曲线方向、最大误差。
+- 与 CAD 导出真值比对；比较直接 DXF 语义路径和 SU 已导入折线拟合路径，记录何时应优先使用哪条。
+- 多段线复合、多个独立圆弧、整圆闭合、倾斜平面和极端角度样本。
+
+BATCH 03 退出条件：
+- 原生 ARC/CIRCLE 确实回读为 SketchUp ArcCurve；普通 Curve 不冒充 ArcCurve。
+- 原始语义恢复与拟合推断分层，均有证书或明确拒绝原因。
+- 0.10 mm 误差预算包含拟合、变换和 SketchUp 离散化，端点 strict。
+- 模型保护、属性保留和事务回滚测试通过。
+
+### BATCH 04｜正式 UI、批量处理、性能、实机与最终收束
+
+目标：把能力接到用户真实操作入口，形成完整可用产品。
+
+支线 J — DXF Recovery Workbench
+- 中文入口：`DXF 曲线恢复`；沿用现有工具栏图标风格，不更换既有图标。
+- 两种模式：`从 DXF 文件恢复`、`从已导入群组/选中 Edge 恢复`。
+- 文件选择、单位确认、图层/颜色/实体筛选、焊接容差、预览、逐类统计、确认/取消、结果报告。
+- 预览明确显示原始对象、焊接候选、分支/交叉、预计输出 ArcCurve/Curve/Edge 和拒绝项。
+- 处理结果按源路径分组；保留原始导入群组，输出到独立命名 Group；成功回读后才允许用户选择替换源对象。
+
+支线 K — Transaction / Undo / Persistence
+- 一个 DXF 文件或一个导入群组作为明确事务边界；多文件/多页任务独立子事务。
+- 中途创建失败、属性写入失败、提交失败、用户取消、目标模型/编辑上下文改变时安全回滚。
+- Undo/Redo、保存关闭重开、组件实例、嵌套群组、已有 Face/Edge 和原模型属性回归。
+- 不覆盖源文件，不自动删除原始导入群组。
+
+支线 L — Scale / Performance / Compatibility
+- 1k / 10k / 50k / 100k 实体级别性能；空间索引与批量处理；内存峰值和响应时间阈值预先制定。
+- SketchUp 2024/2026 API 差异，Ruby 3.2；Windows 文件路径、Python 依赖检测、无 Python 环境明确报错。
+- Python ezdxf 版本和许可审查；不擅自把依赖捆进 RBZ。明确安装/配置/故障日志。
+
+BATCH 04 退出条件：
+- 正式中文 UI 的两种入口都实际可用；不是只存在 Ruby API 或 CLI。
+- 真实 DXF 导入、焊接预览、曲线恢复、原生回读、取消/回滚形成完整闭环。
+- Windows SketchUp 2026 实机验收，兼容性范围按实际测试记录。
+- Undo/Redo、保存重开、原模型保护、属性、图层、组件变换、压力测试通过。
+- 完成三轮审查、六项清单、Git 归档、完整源码双归档和唯一 TEST 候选包。
+
+## 4. 依赖 DAG 与并行调度
+
+```mermaid
+flowchart TD
+  C[公共数据契约 / 来源身份 / 单位坐标] --> A[DXF 原始语义 Adapter]
+  C --> D[SketchUp 已导入 Edge Collector]
+  C --> T[真值夹具与测试基架]
+  A --> N[统一 Canonical Document]
+  D --> W[端点焊接与拓扑服务]
+  N --> W
+  W --> R[曲线语义恢复 / R83 Hybrid]
+  N --> R
+  R --> B[原生 ArcCurve / Curve Builder]
+  B --> X[事务 / 属性 / 原模型保护]
+  T --> A
+  T --> W
+  T --> R
+  T --> B
+  X --> U[中文工作台与批量入口]
+  U --> H[SketchUp 2026 Windows 实机验收]
+  H --> Z[最终三轮审查与 TEST 包]
+```
+
+实际调度原则：
+- 先由唯一契约所有者完成 Canonical schema、单位、坐标、错误码、provenance、状态枚举。
+- 契约冻结后，A、D、T 可在独立文件写集上并行；W 依赖 C/D；R 依赖 A/W；B 依赖 R；X 依赖 B；U 可先做 UI 结构与静态接线设计，但最终接线依赖服务接口。
+- 同一共享文件、公共 Builder、主 loader、Ruby 注册入口、schema 和构建脚本必须单一写入所有者串行修改。
+- 只有真实并发工具/隔离工作树同时运行才标 PARALLEL；同一模型交错推进标 SERIAL_ORCHESTRATION，不虚构多个 Agent。
+- 每支线回收记录基线 SHA、文件写集、接口、测试命令、退出码、回退点；按 DAG 顺序合并，阶段集成立即跑公共契约、旧功能和跨模块回归。
+
+## 5. 三轮集中审查与整改
+
+### R1 — 根因、架构与最小闭环
+- 归集已有 PDF/SVG/DXF 资产与 R83 代码，核对文件 SHA/依赖/许可。
+- 找出旧 P1 与 R83 的重复入口、重复拟合器、重复 schema；明确复用/迁移/废弃，不双轨长期维护。
+- 为 DXF 解析、单位、Bulge、OCS、焊接、拓扑、原生 ArcCurve 建立最小真值样本。
+- 实现 BATCH 01 的核心闭环，修复实际入口缺陷。
+
+### R2 — 穷举、二分、差分与故障注入
+- 单位、坐标、实体类型、变换、拓扑组合穷举。
+- 对每个失败样本做稳定谓词二分和最小化；保留首次失败证据。
+- 焊接前后拓扑差分；解析参数与 SU 回读差分。
+- 在几何创建后、删除源边后、属性写入时、提交时分别注入失败。
+- 复核性能上限、超大 DXF、恶意文件、缺依赖和 Python 进程中断。
+- 完成 BATCH 02/03 的跨模块合并回归。
+
+### R3 — 对抗审查、旧功能、真实宿主与收束
+- 独立挑战错误单位、伪圆弧、闭合错判、错误 OCS、负 Bulge、镜像、非均匀缩放、交叉误焊、Face 破坏和零产出假成功。
+- 审查中文 UI、工具栏、旧 Edge/位图/PDF/SVG 功能、R83 拟合和旧项目兼容。
+- 真实 SketchUp 2026 Windows 安装与用户操作；ArcCurve 回读、Undo/Redo、保存重开、原模型保护。
+- 完成唯一 commit/tree 的构建身份、包内文件 SHA、RBZ 解压回读和完整源码双归档。
+- 独立审查 Agent 未实际调用时标 SELF_REVIEW，独立审查 NOT_RUN；宿主未执行时维持 TEST-ONLY/BLOCKED。
+
+## 6. 测试矩阵（最低覆盖，不是当前通过结果）
+
+| 分类 | 样本/边界 | 必须验证 |
+|---|---|---|
+| DXF 基础实体 | LINE/ARC/CIRCLE | 端点、中心、半径、角度、法向、单位 |
+| 多段线 | 正/负 Bulge、闭合、混合直线圆弧 | 有向扫掠、复合段、闭合拓扑 |
+| 坐标 | WCS/OCS、任意法向、Z 标高、INSERT | 变换、平面、单位、拒绝策略 |
+| 单位 | INSUNITS 0/1/2/4/5/6/14、用户覆盖 | mm 映射正确，不猜未知单位 |
+| 图层 | On/Off/Frozen、颜色、实体不可见 | 过滤前后对象数和边界一致 |
+| 复杂对象 | POLYLINE/ELLIPSE/SPLINE/INSERT | 明确支持或明确拒绝，不静默漏项 |
+| 拓扑 | 端点近邻、T/X 交叉、重叠、分支、闭环 | 不误焊、候选可审、拓扑守恒 |
+| SketchUp 导入 | 群组/组件/嵌套/非单位变换 | 世界坐标、实例定义和属性保护 |
+| 原生输出 | ARC/CIRCLE/Curve/Edge | ArcCurve 数量及参数回读 |
+| 故障 | 创建/删除/属性/提交/取消失败 | 回滚、源对象仍有效、Undo/Redo |
+| 规模 | 1k/10k/50k/100k 实体 | 时间、内存、响应阈值 |
+| 持久化 | 保存/关闭/重开 | 实体类型、几何、属性和来源 ID 保留 |
+
+每个用例记录 fixture SHA、DXF 文件 SHA、Git commit/tree、命令、退出码、首轮结果、复测结果、宿主级别；MOCK 不冒充 HOST。
+
+## 7. 六项迭代清单（每批必填）
+
+1. 旧功能保护：R83 Edge、位图、已有 PDF/SVG 矢量、中文 UI、图标、Undo/Redo。
+2. 新增功能：DXF 直接解析、导入群组焊接、曲线恢复、来源追溯。
+3. 优化功能：空间索引、批处理、预览、增量/分组事务。
+4. 缺陷根因：逐条绑定最小反例、代码位置、修复 diff、回归。
+5. 风险遗留：单位未知、OCS/块变换、复杂实体、依赖许可、宿主差异。
+6. 回归验收：T0 静态、T1 单元、T2 边界/故障、T3 影响域、T4 全量集成、T5 实机、T6 包。
+
+## 8. Git 与交付策略
+
+- 新功能在独立 R83 feature 分支开发；当前 R83 修复分支作为集成起点，不合并 main，不将 beta.7 P1 插件作为产品基线。
+- 所有文件单一写入所有者；每次提交以最新 branch HEAD 对应 tree 为基底，使用 expected_sha 防止覆盖。
+- 每批源码检查点；每轮结束保存 PROJECT-STATE、CONTINUATION-CHECKPOINT、EVIDENCE-INDEX。
+- 最终从固定 commit/tree 干净 checkout 构建；包内 BUILD-IDENTITY 记录基线 RBZ SHA、source commit/tree、构建脚本 SHA、每个运行文件 SHA、外部依赖及版本。
+- 只在需要 SketchUp 实机反馈时提供一个 TEST-ONLY RBZ；不例行小包，不将测试候选标 Stable。
+- 完整源码 ZIP + Git Bundle + manifest + SHA256 + 恢复命令；独立空目录 verify/fsck/clone/checkout 和文件哈希核验。
+- 发布前确认依赖许可、Python 安装路径、无网络/无依赖时的清晰错误和回退方法。
+
+## 9. 当前真实状态与首批下一动作
+
+- R83 修复集成起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`。
+- R83 现有代码中尚未证明有正式 DXF Adapter / UI 入口。
+- 旧 P1 解析器已有 DXF 函数与部分测试；尚未证明它与 R83 的 canonical contract、R83 Builder 和用户入口联通。
+- 既有 CI Runner 多次出现 `runner_id=0`、`steps=[]`，相关测试标记 RUNNER_NOT_STARTED / NOT_RUN；不得当作源码 PASS/FAIL。
+- Windows SketchUp 2026 实机尚未验证。
+- 首批 READY：R0 源码资产/许可/调用链核对；C0 Canonical schema；A1 DXF 解析器复核；D1 已导入群组 Collector 设计；T1 DXF 真值夹具。C0 公共契约由唯一所有者先冻结，其余独立只读审计/夹具设计可并行。
+- 禁止在源码身份未核对前复制整个旧插件、禁止在拓扑不明确时自动焊接、禁止用拟合误差代替单位/坐标正确性、禁止用脚本存在冒充实测。
+
+## 10. 大白话总结
+
+以前 CAD 导入 SU 后，圆弧变成一段一段的线。现在不是简单地把这些线焊起来，而是先看 CAD 原文件到底画的是什么：如果原文件说它是圆弧，就按圆弧原样恢复；如果原文件没了，只剩 SU 里的折线，再通过拓扑和几何判断恢复。焊接前先给候选，不乱连；转换前保留原件；生成后必须检查 SU 里真的出现了原生 ArcCurve；失败可以撤销。两条路最后共用 R83 的几何内核和精度标准。
