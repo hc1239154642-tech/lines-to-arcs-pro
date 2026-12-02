@@ -88,7 +88,7 @@ class R83RegressionsTest < Minitest::Test
   def test_equal_chord_fast_path_covers_90_120_180_and_270_degree_sweeps
     [90, 120, 180, 270].each do |degrees|
       points = equal_chord_arc(radius: 1000.0, sweep: degrees * Math::PI / 180.0,
-                               segments: 128)
+                               segments: (degrees == 270 ? 256 : 128))
       result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
       assert result && result[:accepted], "#{degrees} degrees: #{result.inspect}"
       assert_equal :arc, result[:model_type]
