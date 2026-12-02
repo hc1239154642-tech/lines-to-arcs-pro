@@ -13,6 +13,7 @@ module LinesToArcs3
       total_error_budget_exceeded: '拟合与实体构造合计超过误差上限',
       no_model_within_tolerance: '没有模型满足误差上限', suspected_outlier: '疑似异常尖点',
       insufficient_points: '有效点不足', invalid_input: '输入无效',
+      fit_execution_error: '拟合计算或精度认证异常',
       crossing: '交叉点', t_junction: 'T 字分支', endpoint_gap: '端点间隙',
       aligned_endpoints_not_welded: '端点重合但尚未焊接',
       connect: '请求连接', keep: '保留原状', pending: '待审核', undecided: '待审核',
