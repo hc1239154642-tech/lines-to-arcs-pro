@@ -33,11 +33,11 @@
 - `tests/test_round3_geometry_boundaries.py`：隐藏/冻结图层、单位缺失、非 WCS 法向等 DXF 边界样本。
 - `docs/LTA011_阶段实施矩阵与质量门槛.md`、`docs/ARCHITECTURE_ZH.md`：已有矢量输入架构和阶段说明。
 
-重要差异：阶段矩阵称 DXF 尚未开发，但解析器与测试代码已经存在。正确状态应拆成 SOURCE_PRESENT / TEST_PRESENT / R83_NOT_INTEGRATED / HOST_NOT_VERIFIED；不得重复实现，也不得把旧 beta.7 命名的独立 TEST 入口视为 R83 已集成。
+重要修正：当前 R83 loader 已正式注册「导入 PDF／SVG／DXF」，并 require `integration/vector_p1_command.rb`；该命令通过 `tools/vector_p1_extract.py` 调用 Python，读取 PDF/SVG/DXF，随后进入 VectorPaths、TopologyReviewSession、JunctionDecisions、R83NativeTopology 和 VectorImportP1PreviewTool。DXF 不是“R83 尚无入口”，而是“已有入口与基础流程，尚需核对 DXF 语义保真、拓扑焊接扩展及实机质量”。主线阶段矩阵称 DXF 尚未开发，与现有 R83 代码及测试存在文档滞后，必须更新状态，不能重复造入口。
 
-### 1.3 现有解析器已知边界（不是已修复项）
+### 1.3 R83 已有功能与真实边界（不是已验收项）
 
-当前可见实现对 ARC/CIRCLE 使用通用 `elliptical_arc` 记录表达；当前 DXF 路径明确拒绝非 WCS 圆弧法向、非平面实体；可见代码未见传统 POLYLINE、INSERT/Block 递归、ELLIPSE、SPLINE 的完整支持。必须通过逐实体样本和调用链复核确认，不能根据 README 或实体名称宣称支持。Python 依赖 ezdxf 不得未经许可与版本核验直接捆入 RBZ。
+当前 R83 的 `VectorImportP1Commands` 已有文件选择、图层/颜色筛选、单位/比例标定、外部 Python 调用、源文件 SHA 校验、预览、拓扑审核、独立群组创建和诊断日志。现有 DXF parser 支持 LINE/ARC/CIRCLE/LWPOLYLINE Bulge，明确拒绝非 WCS 圆弧法向与非平面 OCS；未见传统 POLYLINE、INSERT/Block 递归、ELLIPSE、SPLINE 的完整解析证据。现有矢量预览支持手动端点对齐，`TopologyReviewSession` 将单次移动限制在 0.10 mm；`R83NativeTopology` 当前仅支持一个批准的 junction、两条开放直线笔画、同一 Z 平面及最多 300 段。现有功能是 SOURCE_PRESENT/WIRED，部分离线测试存在；Windows SketchUp 2026 HOST_VERIFIED 仍未证明。Python 依赖 ezdxf 不得未经许可与版本核验直接捆入 RBZ。
 
 ## 2. 公共契约先行（所有支线必须遵守）
 
@@ -76,12 +76,12 @@
 
 ### BATCH 01｜源码归集、公共契约、DXF 解析器 R83 适配
 
-目标：把现有 DXF 解析能力迁入 R83 独立适配层，建立唯一数据契约，不碰 R83 Hybrid/Builder 数值核心。
+目标：审查并补齐现有 R83 DXF 输入链，统一数据契约，不另造 DXF 导入入口，不碰 R83 Hybrid/Builder 数值核心。
 
 支线 A — DXF Adapter（文件写入所有者：`integration/dxf_adapter.rb` 与新增 parser adapter 文件）
-- 对现有 `vector_p1_extract.py` 做函数级审计：输入安全、单位、可见性、实体类型、OCS、异常与性能。
-- 迁移/包装解析输出为 CanonicalVectorDocument；保留 source handle、layer、颜色和原始参数。
-- 第一优先：LINE、ARC、CIRCLE、LWPOLYLINE Bulge；第二优先：POLYLINE、INSERT/Block 递归、ELLIPSE、SPLINE 的明确支持或拒绝。
+- 审查 `vector_p1_command.rb → vector_p1_extract.py → VectorPaths` 的完整生产调用链；对 parser 做函数级审计：输入安全、单位、可见性、实体类型、OCS、异常与性能。
+- 将现有 `lta-vector-paths-v1` 扩展/映射为 R83 CanonicalVectorDocument；保留 source handle（当前若缺失则补充）、layer、颜色和原始参数，避免建立第二套并行 schema。
+- 第一优先：核验并补强已支持的 LINE、ARC、CIRCLE、LWPOLYLINE Bulge（含有向扫掠和原始参数回读）；第二优先：POLYLINE、INSERT/Block 递归、ELLIPSE、SPLINE 的明确支持或拒绝。
 - 正负 Bulge、跨 0° 圆弧、整圆、零长度、极大坐标、负比例、镜像、重复 Handle 均建立最小样例。
 - 解析器和 Ruby 插件之间使用固定 JSON schema/version、输入/输出文件 SHA、唯一任务 ID；Python 进程失败不留下可被误读的旧 JSON。
 
@@ -96,23 +96,23 @@
 - 对缺失图层、隐藏/冻结、不可见、未知实体、损坏文件、超大文件、无单位和恶意输入做拒绝测试。
 
 BATCH 01 退出条件：
-- R83 正式入口能读取 DXF 并输出 canonical 数据；旧 P1 插件不参与加载。
+- R83 现有「导入 PDF／SVG／DXF」正式入口读取 DXF 并输出可追溯 canonical 数据；旧 beta.7 独立插件入口不参与加载。
 - 所有输入路径有状态，源对象数、解析数、忽略数、拒绝数可核对。
 - 单位与坐标无猜测；DXF 原始圆弧保留解析语义。
 - 解析测试与现有 R83 Edge 输入测试并存，旧 UI/图标/算法无退化证据。
 
 ### BATCH 02｜端点焊接、拓扑修复与双输入汇流
 
-目标：支持直接 DXF 路径及“已导入 SketchUp 断线”路径共享拓扑服务。
+目标：扩展 R83 已有拓扑审核/有限原生连接，并增加“已导入 SketchUp 断线群组”路径；两条输入共用拓扑服务。
 
 支线 D — SketchUp Edge Collector / Imported DXF Group
-- 读取选定 Group、ComponentInstance、Edge；保持实例路径和 transformation。
+- 在现有 `SketchUpCollector` 基础上增加独立的 ImportedGroupCollector，读取选定 Group、ComponentInstance、Edge；保持实例路径和 transformation。
 - 检测链、闭环、分支、未选邻接边、面边界、已有 ArcCurve；保护非目标实体。
 - 导入后群组作为隔离目标；禁止未经用户选择递归修改整个模型或组件定义。
 
 支线 E — Endpoint Weld Engine
 - 空间哈希/网格索引避免 O(n²) 全量端点配对；候选距离精确计算。
-- 精确合并、近邻吸附、T 形分割、交叉节点和重复边分开处理。
+- 复用 `TopologyReview`、`TopologyReviewSession`、`JunctionDecisions` 和 `R83NativeTopology`；把当前单次 0.10 mm 手动端点对齐及单个 native junction 限制扩展为多候选/多连接组件。精确合并、近邻吸附、T 形分割、交叉节点和重复边分开处理。
 - 每次候选显示移动距离、源点/目标点、所属实体、图层、邻接度数和潜在分支影响。
 - 焊接容差是拓扑容差，不等于 0.10 mm 曲线拟合误差；用户未给出容差时先提供诊断与候选，不自动写入。
 - 任何会改变闭环、产生分支、连接不同语义对象或影响 Face 的候选默认人工确认。
@@ -278,11 +278,12 @@ flowchart TD
 ## 9. 当前真实状态与首批下一动作
 
 - R83 修复集成起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`。
-- R83 现有代码中尚未证明有正式 DXF Adapter / UI 入口。
-- 旧 P1 解析器已有 DXF 函数与部分测试；尚未证明它与 R83 的 canonical contract、R83 Builder 和用户入口联通。
+- R83 已有「导入 PDF／SVG／DXF」正式入口，已接入外部 parser、VectorPaths、TopologyReviewSession、JunctionDecisions 和 R83NativeTopology。
+- 当前重点不是导入入口，而是 DXF 原始语义保真、端点/拓扑焊接能力、已导入群组的兼容路径，以及现有“一次仅一个原生 junction、两条开放线、同平面”的限制。
+- 现有 P1 入口会建立独立导入群组；用户通过其它插件导入后形成的群组，尚未证明可以走同一套自动候选与批量拓扑恢复流程。
 - 既有 CI Runner 多次出现 `runner_id=0`、`steps=[]`，相关测试标记 RUNNER_NOT_STARTED / NOT_RUN；不得当作源码 PASS/FAIL。
 - Windows SketchUp 2026 实机尚未验证。
-- 首批 READY：R0 源码资产/许可/调用链核对；C0 Canonical schema；A1 DXF 解析器复核；D1 已导入群组 Collector 设计；T1 DXF 真值夹具。C0 公共契约由唯一所有者先冻结，其余独立只读审计/夹具设计可并行。
+- 首批 READY：R0 R83 现有 DXF 正式调用链/资产/许可核对；C0 复核并冻结现有 `lta-vector-paths-v1` 到 R83 记录结构的契约（优先扩展，不另造 schema）；A1 DXF 语义/实体覆盖审计；D1 已导入群组 Collector 设计；T1 DXF 真值夹具。契约由唯一所有者先冻结，其余独立只读审计/夹具设计可并行。
 - 禁止在源码身份未核对前复制整个旧插件、禁止在拓扑不明确时自动焊接、禁止用拟合误差代替单位/坐标正确性、禁止用脚本存在冒充实测。
 
 ## 10. 大白话总结
