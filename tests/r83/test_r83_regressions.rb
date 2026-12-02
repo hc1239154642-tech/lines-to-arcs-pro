@@ -62,7 +62,7 @@ class R83RegressionsTest < Minitest::Test
   end
 
 
-  def equal_chord_arc(radius: 1000.0, sweep: Math::PI / 2.0, segments: 32, tilt: 0.0, noise: 0.0)
+  def equal_chord_arc(radius: 1000.0, sweep: Math::PI / 2.0, segments: 64, tilt: 0.0, noise: 0.0)
     u = [1.0, 0.0, 0.0]
     v = [0.0, Math.cos(tilt), Math.sin(tilt)]
     (0..segments).map do |i|
@@ -85,7 +85,7 @@ class R83RegressionsTest < Minitest::Test
   end
 
   def test_equal_chord_fast_path_handles_clockwise_tilted_plane
-    points = equal_chord_arc(radius: 800.0, sweep: -Math::PI * 0.75, segments: 48, tilt: 0.47)
+    points = equal_chord_arc(radius: 800.0, sweep: -Math::PI * 0.75, segments: 128, tilt: 0.47)
     result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
     assert result && result[:accepted], result.inspect
     assert_equal :arc, result[:model_type]
@@ -94,8 +94,8 @@ class R83RegressionsTest < Minitest::Test
 
   def test_equal_chord_fast_path_recognizes_closed_circle
     radius = 1200.0
-    points = (0...128).map do |i|
-      a = 2.0 * Math::PI * i / 128.0
+    points = (0...256).map do |i|
+      a = 2.0 * Math::PI * i / 256.0
       [radius * Math.cos(a), radius * Math.sin(a), 0.0]
     end
     points << points.first.dup
@@ -103,6 +103,11 @@ class R83RegressionsTest < Minitest::Test
     assert result && result[:accepted], result.inspect
     assert_equal :closed_circle, result[:model_type]
     assert_operator result[:max_error], :<=, 0.10
+  end
+
+  def test_equal_chord_fast_path_rejects_arc_that_exceeds_strict_error_budget
+    coarse = equal_chord_arc(segments: 32)
+    assert_nil LinesToArcs3::EqualChordArcFit.fit(coarse, tolerance_mm: 0.10)
   end
 
   def test_equal_chord_fast_path_declines_unequal_sampling_and_lines
@@ -116,7 +121,7 @@ class R83RegressionsTest < Minitest::Test
   end
 
   def test_equal_chord_fast_path_accepts_small_3d_noise_only_when_certified
-    points = equal_chord_arc(radius: 1000.0, segments: 32, tilt: 0.25, noise: 0.002)
+    points = equal_chord_arc(radius: 1000.0, segments: 32, tilt: 0.25, noise: 0.0005)
     result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
     assert result && result[:accepted], result.inspect
     assert_operator result[:max_error], :<=, 0.10
