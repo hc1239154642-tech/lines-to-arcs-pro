@@ -12,6 +12,8 @@
 - AUD-003/004：构建脚本把 source commit、source tree、基线 RBZ SHA、构建脚本 SHA、逐个源码文件 SHA-256 写入包内 BUILD-IDENTITY.json，并从刚生成的 RBZ 解压回读核验。
 - AUD-007/008：README 明确 beta.7 仅为历史资料，不得作为 R83 的恢复或构建基线。
 
+- CI 环境核查：多个最新 Commit 的 Job 均在 2–3 秒内结束，`runner_id=0`、`runner_name` 为空、`steps=[]`，无执行日志；当前属于 GitHub Actions 未分配 Runner 的执行阻断，不能归因于源码，也不能计为测试通过。
+
 ## 尚未关闭
 
 - AUD-005：事务创建/属性写入/提交失败注入与原模型回滚实测。

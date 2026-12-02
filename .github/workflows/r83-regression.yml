@@ -30,10 +30,10 @@ jobs:
         run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
       - name: Verify R83 source version, Chinese labels and icons
         run: python scripts/build_r83_test_rbz.py
-      - name: Upload beta.12 R83 L01-L08 R1 TEST package
+      - name: Upload beta.12 R83 L01-L08 R2 TEST package
         uses: actions/upload-artifact@v4
         with:
-          name: Lines-To-Arcs-beta12-R83-L01-L08-R1-ZH-TEST
+          name: Lines-To-Arcs-beta12-R83-L01-L08-R2-ZH-TEST
           path: |
             dist/*.rbz
             dist/*.sha256
