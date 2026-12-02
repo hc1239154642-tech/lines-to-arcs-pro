@@ -23,6 +23,7 @@ module LTA_R83_HostAcceptance
     $LOAD_PATH.unshift(File.join(root, 'lib')) unless $LOAD_PATH.include?(File.join(root, 'lib'))
     require File.join(root, 'lib', 'lines_to_arcs3')
     require File.join(root, 'integration', 'sketchup_collector')
+    require File.join(root, 'integration', 'sketchup_builder')
     require File.join(root, 'lib', 'lines_to_arcs3', 'topology_review')
     require File.join(root, 'lib', 'lines_to_arcs3', 'junction_decisions')
     require File.join(root, 'lib', 'lines_to_arcs3', 'r83_native_topology')
@@ -94,6 +95,35 @@ module LTA_R83_HostAcceptance
       assert!(fit[:max_error] <= 0.10, "25-point line exceeded 0.10 mm: #{fit[:max_error]}")
       results[:edge_chain_25] = {points: chain[:points].length, fit: fit[:model_type], max_error_mm: fit[:max_error]}
 
+      # Real native ArcCurve creation and independent SketchUp readback.
+      arc_points = (0..64).map do |i|
+        angle = (Math::PI / 2.0) * i / 64.0
+        [1000.0 * Math.cos(angle), 1000.0 * Math.sin(angle), 0.0]
+      end
+      arc_fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(arc_points)
+      assert!(arc_fit[:accepted] && arc_fit[:model_type] == :arc, "native arc fixture did not fit: #{arc_fit.inspect}")
+      output_group = entities.add_group
+      arc_edges = LinesToArcs3::SketchUpBuilder.create(output_group.entities, arc_fit,
+        tolerance_mm: 0.10, transform: output_group.transformation)
+      assert!(!arc_edges.empty? && arc_edges.all? { |edge| edge.valid? && edge.curve.is_a?(Sketchup::ArcCurve) },
+              'SketchUp did not return a valid native ArcCurve')
+      results[:native_arc_roundtrip] = {edges: arc_edges.length, native_curve: arc_edges.first.curve.class.name,
+        radius_mm: arc_edges.first.curve.radius.to_mm}
+
+      # Selected Group traversal must retain the instance transformation.
+      group = entities.add_group
+      group.entities.add_line([0, 0, 0], [10.mm, 0, 0])
+      group.entities.add_line([10.mm, 0, 0], [20.mm, 0, 0])
+      group.entities.add_line([20.mm, 0, 0], [30.mm, 0, 0])
+      group.entities.add_line([30.mm, 0, 0], [40.mm, 0, 0])
+      group.transformation = Geom::Transformation.translation(Geom::Vector3d.new(100.mm, 20.mm, 0))
+      group_chains = LinesToArcs3::SketchUpCollector.collect_selection([group], model: model)
+      group_chain = group_chains.find { |item| item[:accepted] }
+      assert!(group_chain && group_chain[:points].length == 5, 'transformed Group chain collection failed')
+      assert!((group_chain[:points].first[0] - 100.0).abs <= 1.0e-6, 'Group instance transform was not applied')
+      results[:group_transform_collection] = {points: group_chain[:points].length,
+        first_world_point_mm: group_chain[:points].first}
+
       crossing = [
         record([[-10.0, 0.0, 0.0], [0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
         record([[0.0, -10.0, 0.0], [0.0, 0.0, 0.0], [0.0, 10.0, 0.0]])
@@ -130,7 +160,7 @@ module LTA_R83_HostAcceptance
       note: 'Temporary operation aborted after readback; this script does not certify save/reopen or user-driven Undo/Redo.'
     }
     puts("R83_HOST_ACCEPTANCE_RESULT=#{JSON.generate(report)}")
-    UI.messagebox("R83 实机检查通过：25 点输入、内部顶点交叉、T 形连接、原生 Vertex 回读。\n临时测试几何已回滚。")
+    UI.messagebox("R83 实机检查通过：25 点采集、原生 ARC 回读、群组变换、内部顶点交叉、T 形连接及原生 Vertex。\n临时测试几何已回滚。")
     report
   rescue StandardError => e
     puts("R83_HOST_ACCEPTANCE_FAILURE=#{e.class}: #{e.message}")
