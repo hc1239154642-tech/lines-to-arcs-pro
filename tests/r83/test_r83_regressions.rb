@@ -232,7 +232,7 @@ class R83RegressionsTest < Minitest::Test
   end
 
   def test_host_acceptance_contains_real_post_creation_rollback_fault_injection
-    host = File.read(File.join(ROOT, '..', 'R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb'), encoding: 'UTF-8')
+    host = File.read(File.join(__dir__, 'R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb'), encoding: 'UTF-8')
     assert_includes host, 'LTA_R83_INJECTED_CREATE_FAILURE_AFTER_OUTPUT'
     assert_includes host, 'SketchUpBuilder.replace_transactionally(model, entities, edges, fit)'
     assert_includes host, 'GeometryIntegrity.check_edge_snapshots!(before, after, label:'
