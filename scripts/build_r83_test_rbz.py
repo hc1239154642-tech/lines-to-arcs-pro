@@ -9,7 +9,7 @@ SOURCE = ROOT / "r83_baseline_source"
 EXT = SOURCE / "lines_to_arcs_3_r83_nativejunction_test"
 BASELINE = ROOT / "releases" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
 DIST = ROOT / "dist"
-NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_R83Fix3"
+NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R1"
 RBZ = DIST / f"{NAME}.rbz"
 
 if not EXT.is_dir() or not (SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb").is_file():
@@ -74,7 +74,7 @@ with zipfile.ZipFile(RBZ, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
 
 with zipfile.ZipFile(RBZ) as z:
     if z.testzip():
-        raise SystemExit("Built R83Fix1 RBZ is corrupt")
+        raise SystemExit("Built L01-L08_R1 RBZ is corrupt")
     names = z.namelist()
     if len(names) != len(set(names)):
         raise SystemExit("Duplicate archive entries")
