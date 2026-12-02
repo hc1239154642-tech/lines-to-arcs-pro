@@ -195,10 +195,17 @@ module LinesToArcs3
         coordinate_classes: points.first(3).map { |p| p.respond_to?(:map) ? p.map { |v| v.class.name } : nil },
         invalid_points: bad.first(12), invalid_point_count: bad.length,
         consecutive_duplicate_count: duplicates, bounds_mm: bounds,
-        first_point: points.first, last_point: points.last, valid: bad.empty? }
+        first_point: safe_point(points.first), last_point: safe_point(points.last), valid: bad.empty? }
     rescue StandardError => e
       { container_class: points.class.name, point_count: points.respond_to?(:length) ? points.length : nil,
         valid: false, diagnostic_error: "#{e.class}: #{e.message}" }
+    end
+
+    def safe_point(point)
+      return { class: point.class.name, inspect: point.inspect } unless point.is_a?(Array)
+      point.map do |value|
+        value.is_a?(Numeric) && value.real? && value.finite? ? value.to_f : value.inspect
+      end
     end
   end
 end
