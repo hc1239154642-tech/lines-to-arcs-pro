@@ -87,6 +87,8 @@ Hybrid 拟合 + strict 端点 + reject 异常
 
 R83 当前 R2 宿主验收脚本额外包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
 
+R83 当前 R2 宿主验收脚本额外包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
+
 ```powershell
 # 在仓库根目录；Python 3 / Ruby 环境须自行安装
 python -m unittest discover -s tests -p "test_*.py" -v
