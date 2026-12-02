@@ -1,9 +1,9 @@
 name: R83 source regressions and TEST RBZ
 on:
   push:
-    branches: [fix/r83-baseline-source-recovery]
+    branches: [fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
   pull_request:
-    branches: [main]
+    branches: [main, fix/r83-baseline-source-recovery]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,8 @@ jobs:
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_regressions.rb
       - name: L01-L08 geometry and integration regressions
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_l01_l08_geometry.rb
+      - name: R83 analytic DXF curve preservation regression
+        run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_vector_paths_analytic.rb
       - name: Collector 25-point contract regression
         run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
       - name: Verify R83 source version, Chinese labels and icons

@@ -174,7 +174,7 @@ module LinesToArcs3
         when 'cubic'
           raise ArgumentError, 'invalid cubic Bezier segment' unless control.length==4
           stats[:cubic_segments]+=1
-        when 'elliptical_arc'
+        when 'elliptical_arc','circular_arc'
           raise ArgumentError, 'invalid SVG/DXF elliptical arc endpoints' unless control.length==2
         else
           raise ArgumentError, "unsupported vector segment #{segment['type'].inspect}"
@@ -185,7 +185,7 @@ module LinesToArcs3
         points << [control[0][0],control[0][1],0.0] if points.empty?
         if segment['type']=='line'
           points << [control[1][0],control[1][1],0.0]
-        elsif segment['type']=='elliptical_arc'
+        elsif segment['type']=='elliptical_arc' || segment['type']=='circular_arc'
           sample_elliptical_arc!(segment,calibration,points,flatness_mm,stats)
         else
           flatten_cubic!(control,points,flatness_mm,0,stats)
@@ -198,6 +198,97 @@ module LinesToArcs3
       [points,closed,stats]
     end
 
+
+    # DXF ARC/CIRCLE/Bulge paths carry exact analytic circle parameters.
+    # Preserve that geometry instead of flattening it and asking HybridEngine
+    # to rediscover a circle. Point samples remain available for preview and
+    # conservative topology review only; they are not the output geometry.
+    def analytic_circular_fit(stroke, calibration, points)
+      segments=stroke['segments']
+      return nil unless segments.is_a?(Array) && !segments.empty? &&
+                        segments.all? { |segment| segment['type']=='circular_arc' }
+
+      factor=finite_positive!(calibration.fetch('mm_per_pt'),'calibration factor')
+      first=segments.first
+      center_source=pt2(first.fetch('center'))
+      rx=finite_positive!(first.fetch('rx'),'DXF circle radius')
+      ry=finite_positive!(first.fetch('ry'),'DXF circle radius')
+      source_radius=(rx+ry)*0.5
+      source_eps=[1.0e-10,source_radius*1.0e-10].max
+      raise ArgumentError,'DXF circular arc has unequal radii' if (rx-ry).abs>source_eps
+      center=model_point(center_source,calibration)
+      radius=source_radius*factor
+      raise ArgumentError,'DXF circular arc radius is invalid after calibration' unless radius.finite? && radius>0.0
+
+      starts=[]
+      ends=[]
+      signed_sweep=0.0
+      direction=nil
+      segments.each_with_index do |segment,index|
+        current_center=pt2(segment.fetch('center'))
+        current_rx=finite_positive!(segment.fetch('rx'),'DXF circle radius')
+        current_ry=finite_positive!(segment.fetch('ry'),'DXF circle radius')
+        raise ArgumentError,'DXF circular arc center changed inside one path' if distance(current_center,center_source)>source_eps
+        raise ArgumentError,'DXF circular arc radius changed inside one path' if
+          (current_rx-source_radius).abs>source_eps || (current_ry-source_radius).abs>source_eps
+        source_sweep=Float(segment.fetch('sweep_rad'))
+        raise ArgumentError,'DXF circular arc sweep is invalid' unless source_sweep.finite? &&
+          source_sweep.abs>1.0e-12 && source_sweep.abs<=Math::PI*2.0+1.0e-8
+        sign=source_sweep<0.0 ? -1 : 1
+        raise ArgumentError,'DXF circular arc changes direction inside one path' if direction && direction!=sign
+        direction=sign
+        p=Array(segment.fetch('p'))
+        raise ArgumentError,'DXF circular arc needs exactly two endpoints' unless p.length==2
+        a=model_point(p[0],calibration)
+        b=model_point(p[1],calibration)
+        if index>0
+          raise ArgumentError,'DXF circular arc segments are disconnected' if distance(ends[-1],a)>1.0e-6
+        end
+        starts << a
+        ends << b
+        signed_sweep -= source_sweep # Canonical Y-down is flipped back to model Y-up.
+      end
+
+      raise ArgumentError,'DXF circular arc total sweep exceeds one revolution' if
+        signed_sweep.abs>Math::PI*2.0+1.0e-7
+      start_point=starts.first
+      end_point=ends.last
+      radial=[start_point[0]-center[0],start_point[1]-center[1],start_point[2]-center[2]]
+      radial_length=Math.sqrt(radial.sum { |v| v*v })
+      raise ArgumentError,'DXF circular arc start point is not on its source circle' if
+        (radial_length-radius).abs>1.0e-6
+      xaxis=radial.map { |v| v/radial_length }
+      full=(signed_sweep.abs-2.0*Math::PI).abs<=1.0e-7
+      closed=stroke['closed']==true
+      raise ArgumentError,'DXF full-circle flag disagrees with analytic sweep' if full!=closed
+      normal=[0.0,0.0,signed_sweep<0.0 ? -1.0 : 1.0]
+      yaxis=[normal[1]*xaxis[2]-normal[2]*xaxis[1],
+             normal[2]*xaxis[0]-normal[0]*xaxis[2],
+             normal[0]*xaxis[1]-normal[1]*xaxis[0]]
+      sweep=signed_sweep.abs
+      expected_end=3.times.map do |axis|
+        center[axis]+radius*(xaxis[axis]*Math.cos(sweep)+yaxis[axis]*Math.sin(sweep))
+      end
+      raise ArgumentError,'DXF circular arc endpoint disagrees with source sweep' if
+        Math.sqrt(expected_end.zip(end_point).sum { |a,b| (a-b)**2 })>1.0e-6
+      endpoint_radii=starts+ends
+      raise ArgumentError,'DXF circular arc endpoint is off its source circle' if
+        endpoint_radii.any? { |point| (Math.sqrt(point.zip(center).sum { |a,b| (a-b)**2 })-radius).abs>1.0e-6 }
+
+      handles=segments.map { |segment| segment['source_entity_handle'].to_s }.reject(&:empty?).uniq
+      certificate={certified:true,max_bound_mm:0.0,vertex_max_mm:0.0,
+                   numeric_margin_mm:0.0,certificate: :exact_dxf_analytic_circle_parameters,
+                   source_entity_handles:handles,formal_interval_arithmetic:false}
+      {accepted:true,model_type:full ? :closed_circle : :arc,
+       output_type:full ? :native_circle : :native_arc,
+       center:center,radius:radius,normal:normal,xaxis:xaxis,sweep:sweep,
+       sweep_signed:signed_sweep,start_point:start_point,end_point:end_point,
+       max_error:0.0,rms_error:0.0,endpoint_locked:true,
+       source_fit_certificate:certificate,algorithm: :dxf_analytic_circle_exact,
+       source_point_count:points.length,source_entity_handles:handles,
+       source_entity_types:segments.map { |segment| segment['source_entity_type'].to_s }.uniq}
+    end
+
     def fit_strokes(payload,cal, tolerance_mm: TOTAL_TOLERANCE_MM)
       validate_payload!(payload)
       engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm,
@@ -207,14 +298,19 @@ module LinesToArcs3
         points,closed,stats=vector_points(stroke,cal)
         total += points.length
         raise ArgumentError, 'PDF exceeds total output point budget' if total>MAX_TOTAL_POINTS
-        fit=engine.fit(points,allow_composite:false)
+        fit=analytic_circular_fit(stroke,cal,points) || engine.fit(points,allow_composite:false)
         # A Bezier is NOT assumed to be a circle. Native ArcCurve needs strict
         # separately-checked budget. Otherwise output the conservative chord chain.
         if ![:line,:arc,:closed_circle].include?(fit[:model_type])
           fit={accepted:false,reason:fit[:reason] || :noncircular_bezier}
         end
+        analytic_source=fit[:algorithm]==:dxf_analytic_circle_exact
         {points:points,closed:closed,source_path:stroke['source_path'],
-         subpath:stroke['subpath'],fit:fit,vector_flatness_bound_mm:stats[:max_bound_mm],
+         source_handle:stroke['source_handle'],source_entity_type:stroke['source_entity_type'],
+         source_entity_handles:fit[:source_entity_handles] || [],
+         subpath:stroke['subpath'],fit:fit,
+         vector_flatness_bound_mm:analytic_source ? 0.0 : stats[:max_bound_mm],
+         preview_sampling_bound_mm:stats[:max_bound_mm],
          cubic_segments:stats[:cubic_segments],source_color:stroke['color'],
          source_layer:stroke['layer'] || 'default',source_color_hex:stroke['color_hex'],
          source_page:stroke['page'] || 1}

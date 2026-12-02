@@ -363,9 +363,11 @@ def dxf_extract(source):
     def xy(v):
         if abs(float(v[2]))>1e-8:raise ValueError('nonplanar DXF entity: flatten explicitly in CAD first')
         return [finite(v[0]),finite(v[1])]
-    def loop(parts,layer,color,index):
+    def loop(parts,layer,color,index,source_handle,source_entity_type):
         if not parts:return
-        strokes.append({'source_path':index,'subpath':0,'closed':dist(parts[0]['p'][0],parts[-1]['p'][-1])<1e-5,
+        strokes.append({'source_path':index,'source_handle':source_handle,
+                        'source_entity_type':source_entity_type,'subpath':0,
+                        'closed':dist(parts[0]['p'][0],parts[-1]['p'][-1])<1e-5,
                         'segments':parts,'layer':layer,'color_hex':color,'source_kind':'dxf'})
         for seg in parts:
             bounds.extend(seg['p'])
@@ -452,7 +454,16 @@ def dxf_extract(source):
             continue
         else:
             raise ValueError(f'unsupported DXF entity {kind} on layer {layer}')
-        loop(parts,layer,color,index)
+        source_handle=str(ent.dxf.get('handle',''))
+        for part_index,part in enumerate(parts):
+            part['source_entity_handle']=source_handle
+            part['source_entity_type']=kind
+            part['source_entity_segment_index']=part_index
+            if part.get('type')=='elliptical_arc':
+                rx=float(part.get('rx',0.0));ry=float(part.get('ry',0.0))
+                if rx>0.0 and ry>0.0 and abs(rx-ry)<=max(1.0e-10,max(rx,ry)*1.0e-10):
+                    part['type']='circular_arc'
+        loop(parts,layer,color,index,source_handle,kind)
     if not strokes:raise ValueError('DXF has no supported geometric vector paths')
     xmin=min(p[0] for p in bounds);xmax=max(p[0] for p in bounds)
     ymin=min(p[1] for p in bounds);ymax=max(p[1] for p in bounds)
@@ -468,7 +479,8 @@ def dxf_extract(source):
             'suggested_page_width_mm':w*factor if factor else None,
             'skipped_fill_only_paths':0,'selected_pages':[1],
             'ignored_non_curve_entities':ignored_non_curve,'ignored_hidden_entities':hidden_counts,
-            'dxf_insunits':unit,'dxf_original_bounds':[xmin,ymin,xmax,ymax]}
+            'dxf_insunits':unit,'dxf_original_bounds':[xmin,ymin,xmax,ymax],
+            'dxf_entity_semantics_preserved':True,'dxf_supported_entity_types':['LINE','ARC','CIRCLE','LWPOLYLINE']}
 
 def page_list(txt,limit):
     # Validate a range BEFORE expanding it; a hostile 1-999999999 would
