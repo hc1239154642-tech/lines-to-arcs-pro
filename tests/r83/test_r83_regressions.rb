@@ -61,6 +61,67 @@ class R83RegressionsTest < Minitest::Test
     LinesToArcs3::CurveDeviation.define_singleton_method(:certify_line, original) if original
   end
 
+
+  def equal_chord_arc(radius: 1000.0, sweep: Math::PI / 2.0, segments: 32, tilt: 0.0, noise: 0.0)
+    u = [1.0, 0.0, 0.0]
+    v = [0.0, Math.cos(tilt), Math.sin(tilt)]
+    (0..segments).map do |i|
+      angle = sweep * i / segments.to_f
+      radial = [u[0] * Math.cos(angle) + v[0] * Math.sin(angle),
+                u[1] * Math.cos(angle) + v[1] * Math.sin(angle),
+                u[2] * Math.cos(angle) + v[2] * Math.sin(angle)]
+      [radius * radial[0], radius * radial[1], radius * radial[2] + (i.odd? ? noise : -noise)]
+    end
+  end
+
+  def test_equal_chord_fast_path_recognizes_certified_open_arc
+    points = equal_chord_arc
+    result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
+    assert result[:accepted], result.inspect
+    assert_equal :arc, result[:model_type]
+    assert_equal :equal_chord_perpendicular_bisectors, result[:algorithm]
+    assert_operator result[:max_error], :<=, 0.10
+    assert_equal points.length, result[:source_point_count]
+  end
+
+  def test_equal_chord_fast_path_handles_clockwise_tilted_plane
+    points = equal_chord_arc(radius: 800.0, sweep: -Math::PI * 0.75, segments: 48, tilt: 0.47)
+    result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
+    assert result && result[:accepted], result.inspect
+    assert_equal :arc, result[:model_type]
+    assert_operator result[:max_error], :<=, 0.10
+  end
+
+  def test_equal_chord_fast_path_recognizes_closed_circle
+    radius = 1200.0
+    points = (0...128).map do |i|
+      a = 2.0 * Math::PI * i / 128.0
+      [radius * Math.cos(a), radius * Math.sin(a), 0.0]
+    end
+    points << points.first.dup
+    result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
+    assert result && result[:accepted], result.inspect
+    assert_equal :closed_circle, result[:model_type]
+    assert_operator result[:max_error], :<=, 0.10
+  end
+
+  def test_equal_chord_fast_path_declines_unequal_sampling_and_lines
+    unequal = equal_chord_arc(segments: 32).each_with_index.map do |point, i|
+      angle = (i.to_f / 32.0)**1.25 * Math::PI / 2.0
+      [1000.0 * Math.cos(angle), 1000.0 * Math.sin(angle), 0.0]
+    end
+    line = Array.new(25) { |i| [i * 10.0, 0.0, 0.0] }
+    assert_nil LinesToArcs3::EqualChordArcFit.fit(unequal, tolerance_mm: 0.10)
+    assert_nil LinesToArcs3::EqualChordArcFit.fit(line, tolerance_mm: 0.10)
+  end
+
+  def test_equal_chord_fast_path_accepts_small_3d_noise_only_when_certified
+    points = equal_chord_arc(radius: 1000.0, segments: 32, tilt: 0.25, noise: 0.002)
+    result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
+    assert result && result[:accepted], result.inspect
+    assert_operator result[:max_error], :<=, 0.10
+  end
+
   def test_exact_crossing_at_two_internal_polyline_vertices_is_not_lost_or_duplicated
     result = LinesToArcs3::TopologyReview.analyze(crossing_records)
     assert_equal 1, result[:issues].length, result[:issues].inspect
