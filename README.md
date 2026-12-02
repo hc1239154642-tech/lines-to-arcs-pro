@@ -109,7 +109,7 @@ lines-to-arcs-pro/
 └── docs/                                       # 使用、架构、开发与复盘
 ```
 
-原始 beta.7 源码 ZIP 因 GitHub 单次上传限制以无损分片保存：执行 `python scripts/reassemble_beta7_source.py` 并验证 SHA-256，详见 [回退说明](immutable_baselines/README.md)。
+历史 beta.7 源码 ZIP 因 GitHub 单次上传限制以无损分片保存，仅供对应历史版本考证与回退；**不得作为当前 R83 的开发、恢复或构建来源**。当前 SketchUp 曲线重建基线固定为 `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`，构建时必须核对该 RBZ 的 SHA-256 与包内 BUILD-IDENTITY。历史分片重组说明见 [回退说明](immutable_baselines/README.md)。
 
 ## 📚 开发复盘、工作流与问题报告
 

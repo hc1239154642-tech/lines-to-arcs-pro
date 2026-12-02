@@ -1,0 +1,24 @@
+# R83 L01-L08 R2 审查整改记录
+
+日期：2026-12-03
+基线：Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST
+整改分支：fix/r83-baseline-source-recovery
+性质：TEST ONLY；不代表 SketchUp 2026 Windows 实机验收。
+
+## 本次修复
+
+- AUD-001：只读诊断入口将采集结果保存为 collected，所有诊断和 JSON 输出复用同一份采集快照，避免重复采集和未定义变量。
+- AUD-002：增加诊断方法调用链回归，验证采集只调用一次、两个消费者都读取 collected。
+- AUD-003/004：构建脚本把 source commit、source tree、基线 RBZ SHA、构建脚本 SHA、逐个源码文件 SHA-256 写入包内 BUILD-IDENTITY.json，并从刚生成的 RBZ 解压回读核验。
+- AUD-007/008：README 明确 beta.7 仅为历史资料，不得作为 R83 的恢复或构建基线。
+
+## 尚未关闭
+
+- AUD-005：事务创建/属性写入/提交失败注入与原模型回滚实测。
+- AUD-006：SketchUp 2026 Windows Undo/Redo、保存重开、Face/Edge 与属性保护。
+- AUD-009：正式安装后的菜单、工具栏及诊断入口实机验收。
+- 独立复审：需另一审查主体对新提交执行挑战审查；本记录不冒充独立 Agent 结论。
+
+## 验收原则
+
+GitHub Actions 通过只证明 CI 中实际执行的检查通过；不替代 SketchUp 实机验收。RBZ 只能标记 TEST，直到宿主证据齐全。

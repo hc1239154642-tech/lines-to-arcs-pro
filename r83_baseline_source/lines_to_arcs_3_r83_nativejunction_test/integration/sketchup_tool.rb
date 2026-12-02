@@ -210,7 +210,8 @@ module LinesToArcs3
       end
       engine = HybridEngine.new(tolerance_mm: PrecisionStandard::LIMIT_MM, plane_tolerance_mm: PrecisionStandard::LIMIT_MM)
       results = []
-      SketchUpCollector.collect_selection(selected, model: model).each do |entry|
+      collected = SketchUpCollector.collect_selection(selected, model: model)
+      collected.each do |entry|
         if !entry[:accepted]
           results << "跳过：#{Chinese.label(entry[:reason])}（#{entry[:source_edges].length} 条边）"
           next

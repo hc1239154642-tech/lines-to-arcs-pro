@@ -1,106 +1,101 @@
 from pathlib import Path
-import hashlib
-import json
-import re
-import zipfile
+import hashlib, json, os, re, subprocess, zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "r83_baseline_source"
 EXT = SOURCE / "lines_to_arcs_3_r83_nativejunction_test"
 BASELINE = ROOT / "releases" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
 DIST = ROOT / "dist"
-NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R1"
+NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R2"
 RBZ = DIST / f"{NAME}.rbz"
+IDENTITY_NAME = "BUILD-IDENTITY.json"
+
+def sha256(data): return hashlib.sha256(data).hexdigest()
+def git(*args): return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 if not EXT.is_dir() or not (SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb").is_file():
     raise SystemExit("Recovered R83 source tree is incomplete")
-if not BASELINE.is_file():
-    raise SystemExit("Named beta.12 R83 immutable baseline RBZ is missing")
+if not BASELINE.is_file(): raise SystemExit("Named beta.12 R83 immutable baseline RBZ is missing")
 
+commit = os.environ.get("GITHUB_SHA") or git("rev-parse", "HEAD")
+tree = git("rev-parse", f"{commit}^{{tree}}")
 entry = (SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb").read_text(encoding="utf-8")
 library = (EXT / "lib" / "lines_to_arcs3.rb").read_text(encoding="utf-8")
-entry_version = re.search(r"extension\.version\s*=\s*'([^']+)'", entry)
-library_version = re.search(r"VERSION\s*=\s*'([^']+)'", library)
-if not entry_version or not library_version or entry_version.group(1) != library_version.group(1):
-    raise SystemExit("R83 extension and internal module versions do not match")
-if "beta.12-r8-test.9" not in entry_version.group(1):
-    raise SystemExit(f"Unexpected R83 version: {entry_version.group(1)}")
+ev = re.search(r"extension\.version\s*=\s*'([^']+)'", entry)
+lv = re.search(r"VERSION\s*=\s*'([^']+)'", library)
+if not ev or not lv or ev.group(1) != lv.group(1): raise SystemExit("R83 extension and internal module versions do not match")
+if "beta.12-r8-test.9" not in ev.group(1): raise SystemExit(f"Unexpected R83 version: {ev.group(1)}")
 
 chinese = (EXT / "integration" / "chinese.rb").read_text(encoding="utf-8")
-source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace")
-                           for p in EXT.rglob("*.rb"))
+source_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in EXT.rglob("*.rb"))
 label_block = chinese.split("LABELS = {", 1)[1].split("}.freeze", 1)[0]
 labels = set(re.findall(r"\b([a-z][a-z0-9_]+):", label_block))
 reasons = set(re.findall(r"(?:failure\(|reason:\s*):([a-z][a-z0-9_]+)", source_text))
 missing = sorted(reasons - labels)
-if missing:
-    raise SystemExit("Missing Chinese reason labels: " + ", ".join(missing))
+if missing: raise SystemExit("Missing Chinese reason labels: " + ", ".join(missing))
 
 loader = (EXT / "loader.rb").read_text(encoding="utf-8")
 icon_names = re.findall(r"'([a-z_]+)', LinesToArcs3::", loader)
-if not icon_names:
-    raise SystemExit("No R83 toolbar icons registered")
+if not icon_names: raise SystemExit("No R83 toolbar icons registered")
 icon_paths = []
 for icon in icon_names:
     for size in (24, 32):
         path = EXT / "assets" / f"{icon}_{size}.png"
-        if not path.is_file() or path.stat().st_size < 100:
-            raise SystemExit(f"Missing or invalid R83 toolbar icon: {path}")
+        if not path.is_file() or path.stat().st_size < 100: raise SystemExit(f"Missing or invalid R83 toolbar icon: {path}")
         icon_paths.append(path)
 
 baseline_bytes = BASELINE.read_bytes()
-baseline_sha = hashlib.sha256(baseline_bytes).hexdigest()
+baseline_sha = sha256(baseline_bytes)
 with zipfile.ZipFile(BASELINE) as old:
-    if old.testzip():
-        raise SystemExit("Baseline R83 RBZ is corrupt")
-    for icon_path in icon_paths:
-        rel = icon_path.relative_to(EXT).as_posix()
-        original_name = f"lines_to_arcs_3_r83_nativejunction_test/{rel}"
-        if old.read(original_name) != icon_path.read_bytes():
+    if old.testzip(): raise SystemExit("Baseline R83 RBZ is corrupt")
+    for path in icon_paths:
+        rel = path.relative_to(EXT).as_posix()
+        if old.read(f"lines_to_arcs_3_r83_nativejunction_test/{rel}") != path.read_bytes():
             raise SystemExit(f"R83 icon asset changed unexpectedly: {rel}")
 
-DIST.mkdir(exist_ok=True)
 HOST_TEST = ROOT / "tests" / "r83" / "R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb"
-if not HOST_TEST.is_file():
-    raise SystemExit("SketchUp 2026 host acceptance script missing")
-(DIST / HOST_TEST.name).write_bytes(HOST_TEST.read_bytes())
-files = [SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb"] + sorted(
-    p for p in EXT.rglob("*") if p.is_file()
-)
-with zipfile.ZipFile(RBZ, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for path in files:
-        arcname = path.relative_to(SOURCE).as_posix()
-        z.write(path, arcname)
-
-with zipfile.ZipFile(RBZ) as z:
-    if z.testzip():
-        raise SystemExit("Built L01-L08_R1 RBZ is corrupt")
-    names = z.namelist()
-    if len(names) != len(set(names)):
-        raise SystemExit("Duplicate archive entries")
-    if len(names) != len(files):
-        raise SystemExit("RBZ file count mismatch")
-    if "lines_to_arcs_3_r83_nativejunction_test.rb" not in names:
-        raise SystemExit("R83 extension root entry missing")
-    if not any(n.endswith("/loader.rb") for n in names):
-        raise SystemExit("R83 loader missing")
-
-sha = hashlib.sha256(RBZ.read_bytes()).hexdigest()
-(DIST / f"{NAME}.sha256").write_text(f"{sha}  {RBZ.name}\\n", encoding="utf-8")
-manifest = {
-    "package": RBZ.name,
-    "package_sha256": sha,
-    "package_bytes": RBZ.stat().st_size,
-    "source": "recovered exact from Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz, then narrowly patched",
-    "baseline_rbZ_sha256": baseline_sha,
-    "baseline_rbZ_bytes": len(baseline_bytes),
-    "version": entry_version.group(1),
-    "source_file_count": len(files),
-    "toolbar_icons_preserved": len(icon_paths),
-    "chinese_reason_labels": len(labels),
-    "untranslated_reason_keys": missing,
-    "source_revision": __import__("os").environ.get("GITHUB_SHA", "local"),
-    "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required"
+if not HOST_TEST.is_file(): raise SystemExit("SketchUp 2026 host acceptance script missing")
+files = [SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb"] + sorted(p for p in EXT.rglob("*") if p.is_file())
+file_manifest = {p.relative_to(SOURCE).as_posix(): sha256(p.read_bytes()) for p in files}
+identity = {
+    "schema": "lta-build-identity-v1", "classification": "TEST ONLY",
+    "source_commit": commit, "source_tree": tree,
+    "source_baseline_rbZ": BASELINE.name, "source_baseline_sha256": baseline_sha,
+    "build_script": "scripts/build_r83_test_rbz.py", "build_script_sha256": sha256(Path(__file__).read_bytes()),
+    "extension_version": ev.group(1), "source_file_count": len(files),
+    "source_files_sha256": file_manifest, "toolbar_icons_preserved": len(icon_paths),
+    "chinese_reason_labels": len(labels), "untranslated_reason_keys": missing,
+    "host_acceptance": "REQUIRED — not certified by this build"
 }
-(DIST / f"{NAME}.manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-print(json.dumps(manifest, ensure_ascii=False, indent=2))
+identity_bytes = json.dumps(identity, ensure_ascii=False, indent=2).encode("utf-8")
+DIST.mkdir(exist_ok=True)
+with zipfile.ZipFile(RBZ, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for p in files: z.write(p, p.relative_to(SOURCE).as_posix())
+    z.writestr(IDENTITY_NAME, identity_bytes)
+with zipfile.ZipFile(RBZ) as z:
+    if z.testzip(): raise SystemExit("Built R83 RBZ is corrupt")
+    names = z.namelist()
+    if len(names) != len(set(names)) or len(names) != len(files) + 1 or IDENTITY_NAME not in names:
+        raise SystemExit("RBZ archive integrity or build identity mismatch")
+    for p in files:
+        rel = p.relative_to(SOURCE).as_posix()
+        if sha256(z.read(rel)) != file_manifest[rel]: raise SystemExit(f"RBZ source readback mismatch: {rel}")
+    embedded = json.loads(z.read(IDENTITY_NAME))
+    if embedded["source_commit"] != commit or embedded["source_tree"] != tree:
+        raise SystemExit("Embedded build identity does not match checkout")
+
+package_sha = sha256(RBZ.read_bytes())
+(DIST / f"{NAME}.sha256").write_text(f"{package_sha}  {RBZ.name}\n", encoding="utf-8")
+(DIST / IDENTITY_NAME).write_bytes(identity_bytes)
+(DIST / f"{NAME}.manifest.json").write_text(json.dumps({
+    "package": RBZ.name, "package_sha256": package_sha, "package_bytes": RBZ.stat().st_size,
+    "source_commit": commit, "source_tree": tree, "build_identity": IDENTITY_NAME,
+    "baseline_rbZ_sha256": baseline_sha, "version": ev.group(1), "source_file_count": len(files),
+    "toolbar_icons_preserved": len(icon_paths), "chinese_reason_labels": len(labels),
+    "untranslated_reason_keys": missing,
+    "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required"
+}, ensure_ascii=False, indent=2), encoding="utf-8")
+(DIST / HOST_TEST.name).write_bytes(HOST_TEST.read_bytes())
+print(json.dumps({"package": RBZ.name, "package_sha256": package_sha, "source_commit": commit,
+                  "source_tree": tree, "source_file_count": len(files), "embedded_build_identity": True},
+                 ensure_ascii=False, indent=2))
