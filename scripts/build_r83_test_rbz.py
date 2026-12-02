@@ -9,6 +9,7 @@ DIST = ROOT / "dist"
 NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R2"
 RBZ = DIST / f"{NAME}.rbz"
 IDENTITY_NAME = "BUILD-IDENTITY.json"
+IDENTITY_MEMBER = "lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json"
 
 def sha256(data): return hashlib.sha256(data).hexdigest()
 def git(*args): return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
@@ -71,16 +72,16 @@ identity_bytes = json.dumps(identity, ensure_ascii=False, indent=2).encode("utf-
 DIST.mkdir(exist_ok=True)
 with zipfile.ZipFile(RBZ, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for p in files: z.write(p, p.relative_to(SOURCE).as_posix())
-    z.writestr(IDENTITY_NAME, identity_bytes)
+    z.writestr(IDENTITY_MEMBER, identity_bytes)
 with zipfile.ZipFile(RBZ) as z:
     if z.testzip(): raise SystemExit("Built R83 RBZ is corrupt")
     names = z.namelist()
-    if len(names) != len(set(names)) or len(names) != len(files) + 1 or IDENTITY_NAME not in names:
+    if len(names) != len(set(names)) or len(names) != len(files) + 1 or IDENTITY_MEMBER not in names:
         raise SystemExit("RBZ archive integrity or build identity mismatch")
     for p in files:
         rel = p.relative_to(SOURCE).as_posix()
         if sha256(z.read(rel)) != file_manifest[rel]: raise SystemExit(f"RBZ source readback mismatch: {rel}")
-    embedded = json.loads(z.read(IDENTITY_NAME))
+    embedded = json.loads(z.read(IDENTITY_MEMBER))
     if embedded["source_commit"] != commit or embedded["source_tree"] != tree:
         raise SystemExit("Embedded build identity does not match checkout")
 

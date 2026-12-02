@@ -243,4 +243,12 @@ class R83RegressionsTest < Minitest::Test
     assert_includes transaction, 'model.abort_operation'
   end
 
+  def test_build_identity_is_embedded_inside_the_installable_extension_folder
+    script = File.read(File.join(ROOT, '..', '..', 'scripts', 'build_r83_test_rbz.py'), encoding: 'UTF-8')
+    assert_includes script, 'IDENTITY_MEMBER = "lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json"'
+    assert_includes script, 'z.writestr(IDENTITY_MEMBER, identity_bytes)'
+    assert_includes script, 'json.loads(z.read(IDENTITY_MEMBER))'
+    assert_includes script, '(DIST / IDENTITY_NAME).write_bytes(identity_bytes)'
+  end
+
 end
