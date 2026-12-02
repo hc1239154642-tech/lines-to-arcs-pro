@@ -62,6 +62,61 @@ module LTA_R83_HostAcceptance
      shared_native_vertex: evidence[:shared_native_vertex]}
   end
 
+
+  # Exercise the real SketchUp transaction path before the outer host-test
+  # operation begins. A forced geometry failure must restore every source Edge.
+  def test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
+    group = model.active_entities.add_group
+    entities = group.entities
+    edges = (0...4).map do |i|
+      entities.add_line(Geom::Point3d.new(i * 10.0.mm, 0, 0),
+                        Geom::Point3d.new((i + 1) * 10.0.mm, 0, 0))
+    end
+    edges.first.set_attribute('LTA R83 Acceptance', 'rollback_probe', 'keep-me')
+    chains = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model)
+    chain = chains.find { |item| item[:accepted] }
+    assert!(chain && chain[:points].length == 5, 'transaction fixture was not collected as one 5-point chain')
+    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
+    assert!(fit[:accepted] && fit[:model_type] == :line, "transaction fixture fit failed: #{fit.inspect}")
+
+    before_count = entities.length
+    before = LinesToArcs3::GeometryIntegrity.snapshot_edges(edges)
+    singleton = LinesToArcs3::SketchUpBuilder.singleton_class
+    original_create = singleton.instance_method(:create)
+    injected = false
+    begin
+      singleton.send(:define_method, :create) do |*_args, **_kwargs|
+        raise 'LTA_R83_INJECTED_CREATE_FAILURE'
+      end
+      begin
+        LinesToArcs3::SketchUpBuilder.replace_transactionally(model, entities, edges, fit)
+      rescue StandardError => e
+        injected = e.message.include?('LTA_R83_INJECTED_CREATE_FAILURE')
+      end
+    ensure
+      singleton.send(:define_method, :create, original_create)
+    end
+    assert!(injected, 'fault injection did not reach the geometry creation phase')
+    assert!(entities.length == before_count, 'failed conversion did not restore the original entity count')
+    assert!(edges.all?(&:valid?), 'failed conversion invalidated original source Edges')
+    after = LinesToArcs3::GeometryIntegrity.snapshot_edges(edges)
+    LinesToArcs3::GeometryIntegrity.check_edge_snapshots!(before, after, label: 'rollback source')
+    assert!(edges.first.get_attribute('LTA R83 Acceptance', 'rollback_probe') == 'keep-me',
+            'rollback lost original source attributes')
+
+    converted = LinesToArcs3::SketchUpBuilder.replace_transactionally(model, entities, edges, fit)
+    assert!(converted && !converted.empty? && converted.all?(&:valid?),
+            'normal transactional replacement did not return valid output')
+    assert!(converted.first.get_attribute('LTA R83 Acceptance', 'rollback_probe') == 'keep-me',
+            'successful replacement did not preserve source attributes')
+    assert!(entities.length == before_count, 'successful replacement changed entity count unexpectedly')
+    {injected_create_failure_rolled_back: true, source_attributes_restored: true,
+     successful_replacement: true, output_edges: converted.length}
+  ensure
+    singleton.send(:define_method, :create, original_create) if singleton && original_create
+    group.erase! if group && group.valid?
+  end
+
   def run!
     version = Sketchup.version.to_s
     assert!(version.start_with?('26'), "expected SketchUp 2026, detected #{version}")
@@ -74,6 +129,7 @@ module LTA_R83_HostAcceptance
     entities = model.active_entities
     before_count = entities.length
     results = {}
+    results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     model.start_operation('R83 temporary host acceptance', true)
     begin
       # Real SketchUp Edge -> Collector -> world-mm arrays -> HybridEngine, 25 samples.
