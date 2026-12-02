@@ -228,7 +228,9 @@ module LinesToArcs3
           end
         else
           report = "跳过：#{Chinese.label(fit[:reason])}，#{points.length} 个点"
-          report += "；输入详情：#{fit[:detail]}" if fit[:detail]
+          report += "；阶段：#{fit[:failure_stage]}" if fit[:failure_stage]
+          report += "；原因：#{fit[:detail]}" if fit[:detail]
+          report += "；位置：#{fit[:source_locations].join(' -> ')}" if fit[:source_locations]
           report += "，点号 #{fit[:index]} (#{fit[:deviation_mm].round(6)} mm)" if fit[:index] && fit[:deviation_mm]
           if fit[:reason] == :suspected_outlier && points.length <= 128
             reduced = FailureReducer.minimize(points, max_evaluations: 32, min_points: 4) do |subset|
@@ -244,8 +246,11 @@ module LinesToArcs3
       UI.messagebox("线转弧 · 只读诊断\n#{message}")
       collector_source = SketchUpCollector.method(:collect_selection).source_location
       validator_source = HybridEngine.instance_method(:validate).source_location
+      hybrid_source = HybridEngine.instance_method(:fit_core).source_location
       puts("[Lines To Arcs beta.12 R8.3] VERSION=#{LinesToArcs3::VERSION}")
-      puts("[Lines To Arcs beta.12 R8.3] Collector=#{collector_source.inspect} Validator=#{validator_source.inspect}")
+      puts("[Lines To Arcs beta.12 R8.3] Collector=#{collector_source.inspect}")
+      puts("[Lines To Arcs beta.12 R8.3] Validator=#{validator_source.inspect} FitCore=#{hybrid_source.inspect}")
+      puts("[Lines To Arcs beta.12 R8.3] 选中Edge=#{selected.length}")
       puts("[Lines To Arcs beta.12 R8.3] 只读诊断：\n#{results.join("\n")}")
       true
     rescue StandardError => e
