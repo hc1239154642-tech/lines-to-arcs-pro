@@ -65,7 +65,7 @@ module LTA_R83_HostAcceptance
     version = Sketchup.version.to_s
     assert!(version.start_with?('26'), "expected SketchUp 2026, detected #{version}")
     root = load_runtime!
-    assert!(LinesToArcs3::VERSION == '3.0.0-beta.12-r8-test.8',
+    assert!(LinesToArcs3::VERSION == '3.0.0-beta.12-r8-test.9',
             "wrong internal extension version: #{LinesToArcs3::VERSION}")
     model = Sketchup.active_model
     assert!(model && model.valid?, 'no active model')
