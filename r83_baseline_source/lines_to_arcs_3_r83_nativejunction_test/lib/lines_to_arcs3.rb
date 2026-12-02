@@ -6,5 +6,5 @@ require_relative 'lines_to_arcs3/curve_sampler'
 require_relative 'lines_to_arcs3/hybrid_engine'
 
 module LinesToArcs3
-  VERSION = '3.0.0-beta.12-r8-test.6'.freeze unless const_defined?(:VERSION)
+  VERSION = '3.0.0-beta.12-r8-test.7'.freeze unless const_defined?(:VERSION)
 end
