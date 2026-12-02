@@ -23,7 +23,7 @@ entry_version = re.search(r"extension\.version\s*=\s*'([^']+)'", entry)
 library_version = re.search(r"VERSION\s*=\s*'([^']+)'", library)
 if not entry_version or not library_version or entry_version.group(1) != library_version.group(1):
     raise SystemExit("R83 extension and internal module versions do not match")
-if "beta.12-r8-test.8" not in entry_version.group(1):
+if "beta.12-r8-test.9" not in entry_version.group(1):
     raise SystemExit(f"Unexpected R83 version: {entry_version.group(1)}")
 
 chinese = (EXT / "integration" / "chinese.rb").read_text(encoding="utf-8")
