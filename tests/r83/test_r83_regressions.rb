@@ -219,7 +219,7 @@ class R83RegressionsTest < Minitest::Test
     library = File.read(File.join(ROOT, 'lib/lines_to_arcs3.rb'), encoding: 'UTF-8')
     entry_version = entry[/extension\.version\s*=\s*'([^']+)'/, 1]
     library_version = library[/VERSION\s*=\s*'([^']+)'/, 1]
-    assert_equal '3.0.0-beta.12-r8-test.8', entry_version
+    assert_equal '3.0.0-beta.12-r8-test.9', entry_version
     assert_equal entry_version, library_version
   end
 end
