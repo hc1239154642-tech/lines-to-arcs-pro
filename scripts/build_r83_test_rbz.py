@@ -9,7 +9,7 @@ SOURCE = ROOT / "r83_baseline_source"
 EXT = SOURCE / "lines_to_arcs_3_r83_nativejunction_test"
 BASELINE = ROOT / "releases" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
 DIST = ROOT / "dist"
-NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_R83Fix2"
+NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_R83Fix3"
 RBZ = DIST / f"{NAME}.rbz"
 
 if not EXT.is_dir() or not (SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb").is_file():
@@ -23,7 +23,7 @@ entry_version = re.search(r"extension\.version\s*=\s*'([^']+)'", entry)
 library_version = re.search(r"VERSION\s*=\s*'([^']+)'", library)
 if not entry_version or not library_version or entry_version.group(1) != library_version.group(1):
     raise SystemExit("R83 extension and internal module versions do not match")
-if "beta.12-r8-test.7" not in entry_version.group(1):
+if "beta.12-r8-test.8" not in entry_version.group(1):
     raise SystemExit(f"Unexpected R83 version: {entry_version.group(1)}")
 
 chinese = (EXT / "integration" / "chinese.rb").read_text(encoding="utf-8")
