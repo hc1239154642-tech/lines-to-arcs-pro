@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require_relative '../lib/lines_to_arcs3/precision_standard'
 require 'sketchup.rb'
+require 'json'
 require_relative '../lib/lines_to_arcs3/hybrid_engine'
 require_relative '../lib/lines_to_arcs3/curve_sampler'
 require_relative '../lib/lines_to_arcs3/failure_reducer'
@@ -251,6 +252,11 @@ module LinesToArcs3
       puts("[Lines To Arcs beta.12 R8.3] Collector=#{collector_source.inspect}")
       puts("[Lines To Arcs beta.12 R8.3] Validator=#{validator_source.inspect} FitCore=#{hybrid_source.inspect}")
       puts("[Lines To Arcs beta.12 R8.3] 选中Edge=#{selected.length}")
+      collected.each_with_index do |entry, index|
+        next unless entry[:accepted]
+        probe = SketchUpCollector.point_diagnostics(entry[:points])
+        puts("[Lines To Arcs beta.12 R8.3] INPUT[#{index}]=#{JSON.generate(probe)}")
+      end
       puts("[Lines To Arcs beta.12 R8.3] 只读诊断：\n#{results.join("\n")}")
       true
     rescue StandardError => e
