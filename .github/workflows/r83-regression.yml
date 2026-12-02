@@ -26,6 +26,8 @@ jobs:
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_regressions.rb
       - name: L01-L08 geometry and integration regressions
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_l01_l08_geometry.rb
+      - name: Collector 25-point contract regression
+        run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
       - name: Verify R83 source version, Chinese labels and icons
         run: python scripts/build_r83_test_rbz.py
       - name: Upload beta.12 R83Fix1 TEST package
