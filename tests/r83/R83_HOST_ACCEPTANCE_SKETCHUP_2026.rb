@@ -82,21 +82,22 @@ module LTA_R83_HostAcceptance
     before_count = entities.length
     before = LinesToArcs3::GeometryIntegrity.snapshot_edges(edges)
     singleton = LinesToArcs3::SketchUpBuilder.singleton_class
-    original_create = singleton.instance_method(:create)
+    original_create = LinesToArcs3::SketchUpBuilder.method(:create)
     injected = false
     begin
-      singleton.send(:define_method, :create) do |*_args, **_kwargs|
-        raise 'LTA_R83_INJECTED_CREATE_FAILURE'
+      singleton.send(:define_method, :create) do |*args, **kwargs|
+        original_create.call(*args, **kwargs)
+        raise 'LTA_R83_INJECTED_CREATE_FAILURE_AFTER_OUTPUT'
       end
       begin
         LinesToArcs3::SketchUpBuilder.replace_transactionally(model, entities, edges, fit)
       rescue StandardError => e
-        injected = e.message.include?('LTA_R83_INJECTED_CREATE_FAILURE')
+        injected = e.message.include?('LTA_R83_INJECTED_CREATE_FAILURE_AFTER_OUTPUT')
       end
     ensure
       singleton.send(:define_method, :create, original_create)
     end
-    assert!(injected, 'fault injection did not reach the geometry creation phase')
+    assert!(injected, 'fault injection did not fail after real geometry had been created')
     assert!(entities.length == before_count, 'failed conversion did not restore the original entity count')
     assert!(edges.all?(&:valid?), 'failed conversion invalidated original source Edges')
     after = LinesToArcs3::GeometryIntegrity.snapshot_edges(edges)
@@ -109,7 +110,8 @@ module LTA_R83_HostAcceptance
             'normal transactional replacement did not return valid output')
     assert!(converted.first.get_attribute('LTA R83 Acceptance', 'rollback_probe') == 'keep-me',
             'successful replacement did not preserve source attributes')
-    assert!(entities.length == before_count, 'successful replacement changed entity count unexpectedly')
+    expected_after_success = before_count - edges.length + converted.length
+    assert!(entities.length == expected_after_success, 'successful replacement left an unexpected entity count')
     {injected_create_failure_rolled_back: true, source_attributes_restored: true,
      successful_replacement: true, output_edges: converted.length}
   ensure
