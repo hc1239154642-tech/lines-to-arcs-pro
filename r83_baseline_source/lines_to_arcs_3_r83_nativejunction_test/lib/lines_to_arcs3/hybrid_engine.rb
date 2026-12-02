@@ -39,7 +39,12 @@ module LinesToArcs3
     end
 
     def fit_core(points, allow_composite: true)
-      pts=validate(points)
+      begin
+        pts = validate(points)
+      rescue ArgumentError, TypeError => e
+        return failure(:invalid_input, detail: "#{e.class}: #{e.message}",
+                       failure_stage: :input_validation)
+      end
       return failure(:insufficient_points) if pts.length<2
       spike=detect_spike(pts)
       return failure(:suspected_outlier, index: spike[:index], deviation_mm: spike[:deviation]) if spike
@@ -105,7 +110,11 @@ module LinesToArcs3
         helix_reason: (helix && helix[:reason]),
         spline_reason: (spline && spline[:reason]))
     rescue ArgumentError, TypeError => e
-      failure(:invalid_input, detail:e.message)
+      locations = caller_locations(0, 5).map { |location| "#{location.path}:#{location.lineno}" }
+      failure(:fit_execution_error,
+              detail: "#{e.class}: #{e.message}",
+              failure_stage: :geometry_fit_or_certification,
+              source_locations: locations)
     end
 
     private
