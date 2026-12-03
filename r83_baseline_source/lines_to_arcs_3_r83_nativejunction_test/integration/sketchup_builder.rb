@@ -637,6 +637,8 @@ module LinesToArcs3
 
       refs_by_key={}
       imported_ids_by_key=Hash.new { |hash,key| hash[key]=[] }
+      handle_imported=Hash.new { |hash,key| hash[key]=[] }
+      document_handle_imported=Hash.new { |hash,key| hash[key]=[] }
       handles=[]
       types=[]
       source_documents=[]
@@ -657,6 +659,17 @@ module LinesToArcs3
         raise 'upstream DXF source segment references are malformed' unless entity_refs.is_a?(Array)
         handles.concat(entity_handles.map(&:to_s))
         types.concat(entity_types.map(&:to_s))
+        source_edge_id=snapshot[:persistent_id]
+        if source_edge_id
+          source_edge_id=Integer(source_edge_id)
+          document_sha_top=upstream['source_document_sha256'].to_s
+          entity_handles.each do |entity_handle|
+            raw_handle=entity_handle.to_s
+            handle_imported[raw_handle] << source_edge_id unless raw_handle.empty?
+            scoped_key=document_sha_top.empty? ? raw_handle : "#{document_sha_top}:#{raw_handle}"
+            document_handle_imported[scoped_key] << source_edge_id unless raw_handle.empty?
+          end
+        end
         entity_refs.each do |ref|
           raise 'upstream DXF source segment reference is malformed' unless ref.is_a?(Hash)
           handle=(ref['source_entity_handle'] || '').to_s
@@ -680,6 +693,9 @@ module LinesToArcs3
               source_entity_segment_index:index,source_geometry:geometry,geometry_json:geometry_json}
           end
           imported_ids_by_key[key] << Integer(source_edge_id)
+          handle_imported[handle] << Integer(source_edge_id)
+          scoped_key=document_sha.empty? ? handle : "#{document_sha}:#{handle}"
+          document_handle_imported[scoped_key] << Integer(source_edge_id)
           handles << handle
           types << type
         end
@@ -702,25 +718,7 @@ module LinesToArcs3
          recovered_output_edge_persistent_ids:output_ids,
          mapping_scope:'source_group_recovery_many_to_many'}
       end
-      handle_imported=Hash.new { |hash,key| hash[key]=[] }
-      handles.each do |handle|
-        snapshots.each do |snapshot|
-          upstream=(snapshot[:dictionaries] || {})['LinesToArcs3 Provenance'] || {}
-          raw=upstream['source_entity_handles_json']
-          row_handles=raw.nil? || raw.to_s.empty? ? [] : JSON.parse(raw.to_s)
-          row_refs=upstream['source_entity_segments_json']
-          row_refs=row_refs.nil? || row_refs.to_s.empty? ? [] : JSON.parse(row_refs.to_s)
-          if row_handles.map(&:to_s).include?(handle) || row_refs.any? { |ref| ref['source_entity_handle'].to_s==handle }
-            handle_imported[handle] << snapshot[:persistent_id] if snapshot[:persistent_id]
-          end
-        end
-      end
       handle_imported.each_value(&:uniq!)
-      document_handle_imported=Hash.new { |hash,key| hash[key]=[] }
-      segment_rows.each do |row|
-        key=row[:source_document_sha256].to_s.empty? ? row[:source_entity_handle] : "#{row[:source_document_sha256]}:#{row[:source_entity_handle]}"
-        document_handle_imported[key].concat(row[:imported_edge_persistent_ids])
-      end
       document_handle_imported.each_value(&:uniq!)
       document_handle_output=document_handle_imported.keys.to_h { |key| [key,output_ids] }
       handle_output=handles.to_h { |handle| [handle,output_ids] }

@@ -195,3 +195,5 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] Group Recovery 保留 DXF segment → imported Edge persistent_id → recovered output Edge persistent_id 三段映射。
 - [ ] 两个 DXF 文件使用相同 Entity Handle 时，document-scoped handle index 不得串线。
 - [ ] 最近来源 Edge 仅作为 hint；输出 Edge persistent_id 必须与实际 SketchUp Edge persistent_id 一致。
+
+- [ ] GitHub Actions 作业必须产生实际步骤记录、日志与测试报告；空步骤/无日志作业不得计作 PASS。

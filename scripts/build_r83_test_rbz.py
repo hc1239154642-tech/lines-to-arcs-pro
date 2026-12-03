@@ -101,6 +101,8 @@ dxf_provenance_contract = {
     "document_scoped_handle_index_on_import": "source_document_handle_to_output_edge_persistent_ids_json" in vector_import_source,
     "document_scoped_handle_index_on_group_recovery": "source_document_handle_to_imported_edge_persistent_ids_json" in builder_source,
     "document_scoped_handle_index_on_native_graph": "source_document_handle_to_output_edge_persistent_ids_json" in native_graph_source,
+    "recovered_output_edge_persistent_id": "source_output_edge_persistent_id" in builder_source,
+    "nearest_source_edge_hint": "source_edge_persistent_id_hint" in builder_source,
 }
 missing_dxf_provenance = sorted(name for name,passed in dxf_provenance_contract.items() if not passed)
 if missing_dxf_provenance:

@@ -279,3 +279,10 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - Group Recovery 同时保存 imported Edge ID 与 recovered output Edge ID；最近中点匹配只作为独立 hint，并记录真实输出 Edge persistent_id。
 - 来源文件 SHA-256 纳入段身份键，避免不同 DXF 文件重复使用相同 Entity Handle 时发生串线；新增 document-scoped handle index。
 - 构建脚本增加 provenance 契约检查；纯 Ruby 与 SketchUp 2026 宿主用例已补充，但 Runner 尚未启动，宿主尚未执行，均保持 NOT RUN。
+
+- Group Recovery 的来源句柄索引改为随源 Edge 快照一次性聚合，避免按 handle × source Edge 重复解析 JSON 的 O(n²) 扫描；段映射仍按 source document SHA-256 + handle + type + segment index 去重。
+
+### CI 执行状态补记
+- 当前集成提交：9e6582e34e3391ddd561c420a4a9fa2f92fd0985；PR #8 仍为 Draft。
+- Actions push / PR 作业记录存在，但 job step 数为 0，日志 Blob 与 artifacts 均不存在；不能把该状态当成源码测试失败，也不能当成测试通过。
+- 已对 PR workflow 进行一次失败作业重跑，重跑后仍无可读步骤/制品。CI 执行层恢复前，Ruby/Python 回归和 RBZ 构建保持 NOT RUN。
