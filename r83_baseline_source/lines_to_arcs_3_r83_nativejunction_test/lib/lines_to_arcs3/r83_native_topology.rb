@@ -155,9 +155,16 @@ module LinesToArcs3
     def prepare_reviewed(records,session,issue_id,actor: nil)
       TopologyReviewSession.verify!(session,records)
       issue=TopologyReviewSession.approved_issue!(session,issue_id)
-      others=Array(session[:issues]).reject do |item|
+      related=Array(session[:issues]).reject do |item|
         item[:issue_id].to_s==issue_id.to_s
-      end.map { |item| item.merge(id:item[:issue_id].to_s) }
+      end
+      connected=[issue[:stroke_a],issue[:stroke_b]]
+      unresolved=related.select do |item|
+        connected.include?(item[:stroke_a]) || connected.include?(item[:stroke_b])
+      end
+      assert!(unresolved.empty?,
+        "single-junction prepare refuses other contacts on connected strokes: #{unresolved.map { |item| item[:issue_id] }.join(',')}")
+      others=related.map { |item| item.merge(id:item[:issue_id].to_s) }
       prepare(records,issue,other_issues:others)
     end
 
