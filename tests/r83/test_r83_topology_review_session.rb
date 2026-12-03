@@ -118,6 +118,24 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_equal session[:issues].first[:issue_id],decisions.snapshot[:issues].first[:issue_id]
   end
 
+  def test_single_reviewed_prepare_refuses_other_contacts_on_connected_strokes
+    records=[
+      {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    assert_equal 2,session[:issues].length
+    id=session[:issues].first[:issue_id]
+    approved=TopologyReviewSession.approve(session,[id])
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_reviewed(records,approved,id)
+    end
+  end
+
   def test_reviewed_batch_prepare_requires_each_issue_approved
     records=[
       {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
