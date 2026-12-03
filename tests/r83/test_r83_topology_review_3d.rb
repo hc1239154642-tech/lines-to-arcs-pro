@@ -111,6 +111,34 @@ class R83TopologyReview3DTest < Minitest::Test
     assert_equal :spatial_crossing,result[:issues].first[:type]
   end
 
+  def test_internal_vertex_crossing_is_one_review_issue_not_four_segment_pairs
+    records=[
+      {points:[[-10.0,0.0,0.0],[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[0.0,-10.0,0.0],[0.0,0.0,0.0],[0.0,10.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length,result[:issues].inspect
+    issue=result[:issues].first
+    assert_equal :spatial_vertex_crossing,issue[:type]
+    assert_equal [0,1],issue[:segment_a_indices]
+    assert_equal [0,1],issue[:segment_b_indices]
+    assert_equal 4,issue[:related_segment_pairs].length
+  end
+
+  def test_internal_vertex_against_segment_is_one_spatial_t_junction
+    records=[
+      {points:[[-10.0,0.0,0.0],[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[0.0,-10.0,0.0],[0.0,10.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length,result[:issues].inspect
+    issue=result[:issues].first
+    assert_equal :spatial_vertex_t_junction,issue[:type]
+    assert_equal [0,1],issue[:segment_a_indices]
+    assert_equal [0],issue[:segment_b_indices]
+    assert_equal 2,issue[:related_segment_pairs].length
+  end
+
   def test_segment_ceiling_fails_closed
     points=(0..(TopologyReview3D::MAX_SEGMENTS+1)).map { |i| [i.to_f,0.0,0.0] }
     assert_raises(ArgumentError) { TopologyReview3D.analyze([{points:points}]) }

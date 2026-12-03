@@ -139,6 +139,41 @@ module LinesToArcs3
       end
     end
 
+    # A single contact at an existing polyline vertex can be discovered
+    # through two adjacent segments (or four segment pairs when both strokes
+    # have an internal vertex). Collapse those reports into one review item.
+    # Preserve every contributing segment pair so the UI/audit does not lose
+    # the source evidence behind the canonical issue.
+    def deduplicate_issues(issues)
+      unique=[]
+      issues.each do |issue|
+        point=issue[:point_mm]
+        match=unique.find do |candidate|
+          next false unless candidate[:type]==issue[:type] &&
+            candidate[:stroke_a]==issue[:stroke_a] &&
+            candidate[:stroke_b]==issue[:stroke_b]
+          candidate_point=candidate[:point_mm]
+          point && candidate_point && distance(point,candidate_point)<=EPS_MM*2.0
+        end
+        pair=[issue[:segment_a],issue[:segment_b]]
+        if match
+          pairs=Array(match[:related_segment_pairs])
+          pairs << pair unless pairs.include?(pair)
+          match[:related_segment_pairs]=pairs
+          match[:segment_a_indices]=pairs.map(&:first).compact.uniq.sort
+          match[:segment_b_indices]=pairs.map(&:last).compact.uniq.sort
+          match[:distance_mm]=[match[:distance_mm].to_f,issue[:distance_mm].to_f].min
+        else
+          copy=issue.dup
+          copy[:related_segment_pairs]=[pair]
+          copy[:segment_a_indices]=[issue[:segment_a]].compact
+          copy[:segment_b_indices]=[issue[:segment_b]].compact
+          unique << copy
+        end
+      end
+      unique
+    end
+
     def analyze(records,gap_mm:TopologyReview::GAP_MM)
       raise ArgumentError,'3D topology records must be a nonempty Array' unless records.is_a?(Array) && !records.empty?
       raise ArgumentError,'invalid 3D endpoint gap limit' unless
@@ -247,6 +282,7 @@ module LinesToArcs3
         end
       end
 
+      issues=deduplicate_issues(issues)
       counts=Hash.new(0)
       issues.each { |issue| counts[issue[:type].to_s]+=1 }
       {
