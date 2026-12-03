@@ -397,6 +397,7 @@ module LinesToArcs3
        issue_ids:plan[:issue_ids],junction_count:plan[:junctions].length,
        connected_source_indices:plan[:connected_source_indices].map { |i| i+1 },
        shared_native_vertices:true,expected_edge_count:plan[:expected_edge_count],
+       edge_count:plan[:expected_edge_count],
        maximum_edge_readback_error_mm:max_readback,
        physical_source_accuracy_certified:false}
     end
