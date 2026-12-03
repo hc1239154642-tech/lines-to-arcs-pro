@@ -4,9 +4,10 @@
 
 ## 当前安装包
 
-- [下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/dd64817aed51151909c76ba8a5922b443f8a5782/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
+- [下载 R3 TEST RBZ](https://github.com/hc1239154642-tech/lines-to-arcs-pro/blob/dd64817aed51151909c76ba8a5922b443f8a5782/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
 - SHA-256：`51b433c4ccf7e8ebde293ea988e703fa3fb0df044dfc97c72dc5bf149f9a9b6a`
 - 包内含 `BUILD-IDENTITY.json`；配套校验文件及 manifest 位于 `artifacts/`。
+- **私有仓库下载说明：**上方链接打开 GitHub 文件页，登录有仓库访问权限的 GitHub 账号后，点击右上角 **Download raw file** 下载；不要使用 `raw.githubusercontent.com` 直链。
 
 ## 仓库只保留的必要内容
 
