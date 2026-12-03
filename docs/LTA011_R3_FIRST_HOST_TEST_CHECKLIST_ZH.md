@@ -13,28 +13,27 @@
 
 ## 1. 安装包真实性核验
 
-1. 解压 GitHub Actions 下载的测试制品。
-2. 确认存在：
+1. 从仓库 `artifacts/` 下载以下三个文件：
    - `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
    - 对应 `.sha256`
    - 对应 `.manifest.json`
-   - `BUILD-IDENTITY.json`
-   - `R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb`
-   - `LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md`
+2. 从仓库 `tests/r83/R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb` 下载宿主验收脚本；本清单即为随仓库提供的实机测试清单，不需要解压外层 GitHub Actions Artifact。
 3. PowerShell 执行：
 
 ```powershell
 Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorithm SHA256
 ```
 
-4. 将结果与 `.sha256` 文件逐字比对。
-5. 打开 `BUILD-IDENTITY.json`，核对：
+4. 将结果与 `.sha256` 文件逐字比对，并核对 manifest 中的 `package_sha256` 与 `package_bytes`。
+5. 使用 7-Zip 打开 RBZ，在 `lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json` 读取内嵌构建身份，核对：
    - `classification = TEST ONLY`
-   - `source_commit` 与本次发布提交一致
-   - `source_baseline_rbZ` 指向指定 beta.12 R83 基线
-   - `source_baseline_sha256` 存在且与仓库基线一致
+   - `source_commit = 2005d2a6a5882ab1a3868b3a85f9345ec61d2365`
+   - `source_baseline_rbZ` 指向 beta.12 R83 基线
+   - `source_baseline_sha256` 与 manifest 一致
    - `host_acceptance` 明确为 REQUIRED
-6. 若文件缺失、SHA 不符、提交号不一致，停止安装，结果记为 FAIL。
+6. 本包的 ZIP 结构、条目 CRC32 与回读已完成核验；这不代表 GitHub Actions 自动测试或 SketchUp 宿主验收已通过。
+7. 若文件缺失、SHA 不符、构建身份不一致，停止安装，结果记为 FAIL。
+
 
 ## 2. 安装与加载
 

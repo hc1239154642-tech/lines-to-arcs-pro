@@ -4,7 +4,7 @@
 
 ## 当前安装包
 
-- [下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
+- [下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/dd64817aed51151909c76ba8a5922b443f8a5782/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
 - SHA-256：`51b433c4ccf7e8ebde293ea988e703fa3fb0df044dfc97c72dc5bf149f9a9b6a`
 - 包内含 `BUILD-IDENTITY.json`；配套校验文件及 manifest 位于 `artifacts/`。
 
@@ -49,6 +49,10 @@ python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 Ruby 回归命令及构建身份检查以 `.github/workflows/r83-regression.yml` 为准。构建输出写入 `dist/`，临时文件写入 `tmp/`，均不提交 Git。
+
+## 当前构建说明
+
+当前 RBZ 对应源码提交 `2005d2a6a5882ab1a3868b3a85f9345ec61d2365`，构建制品提交为 `dd64817aed51151909c76ba8a5922b443f8a5782`。该包已完成版本、中文标签、2D/3D 决策门禁、DXF 来源追溯静态检查，以及 ZIP 条目回读和 CRC32 核验。由于 GitHub Actions Runner 未启动，不能声称自动测试已执行通过。
 
 ## 验收边界
 
