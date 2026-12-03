@@ -7,7 +7,8 @@ module LinesToArcs3
     CHOICES = [:keep_separate, :connect].freeze
     CONNECTABLE = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :aligned_endpoints_not_welded].freeze
     REVIEW_REQUIRED = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :self_intersection,
-                       :collinear_overlap, :endpoint_gap, :spatial_crossing, :spatial_t_junction,
+                       :collinear_overlap, :endpoint_gap, :aligned_endpoints_not_welded,
+                       :spatial_crossing, :spatial_t_junction,
                        :spatial_vertex_t_junction, :spatial_vertex_crossing,
                        :spatial_aligned_endpoints_not_welded, :spatial_endpoint_gap,
                        :spatial_endpoint_to_segment_gap,

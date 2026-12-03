@@ -55,10 +55,16 @@ if "REVIEW_REQUIRED = [" not in junction_source or "CONNECTABLE = [" not in junc
 review_block = junction_source.split("REVIEW_REQUIRED = [", 1)[1].split("].freeze", 1)[0]
 connect_block = junction_source.split("CONNECTABLE = [", 1)[1].split("].freeze", 1)[0]
 spatial_issue_types = set(re.findall(r":(spatial_[a-z0-9_]+)", topology_3d_source))
-review_required_spatial = set(re.findall(r":(spatial_[a-z0-9_]+)", review_block))
-connectable_spatial = set(re.findall(r":(spatial_[a-z0-9_]+)", connect_block))
+review_required_types = set(re.findall(r":([a-z0-9_]+)", review_block))
+connectable_types = set(re.findall(r":([a-z0-9_]+)", connect_block))
+review_required_spatial = review_required_types & spatial_issue_types
+connectable_spatial = connectable_types & spatial_issue_types
+planar_issue_types = topology_issue_types - spatial_issue_types
+missing_planar_review = sorted(planar_issue_types - review_required_types)
 missing_spatial_review = sorted(spatial_issue_types - review_required_spatial)
 unsafe_spatial_connect = sorted(spatial_issue_types & connectable_spatial)
+if missing_planar_review:
+    raise SystemExit("2D topology issues missing explicit review gate: " + ", ".join(missing_planar_review))
 if missing_spatial_review:
     raise SystemExit("3D topology issues missing explicit review gate: " + ", ".join(missing_spatial_review))
 if unsafe_spatial_connect:
@@ -100,6 +106,8 @@ identity = {
     "chinese_reason_labels": len(labels), "untranslated_reason_keys": missing,
     "chinese_topology_issue_labels": len(topology_issue_types),
     "missing_topology_issue_labels": missing_topology,
+    "planar_topology_issue_types": sorted(planar_issue_types),
+    "missing_planar_review_required": missing_planar_review,
     "spatial_topology_issue_types": sorted(spatial_issue_types),
     "missing_spatial_review_required": missing_spatial_review,
     "spatial_connectable_issue_types": unsafe_spatial_connect,
@@ -135,6 +143,8 @@ package_sha = sha256(RBZ.read_bytes())
     "untranslated_reason_keys": missing,
     "chinese_topology_issue_labels": len(topology_issue_types),
     "missing_topology_issue_labels": missing_topology,
+    "planar_topology_issue_types": sorted(planar_issue_types),
+    "missing_planar_review_required": missing_planar_review,
     "spatial_topology_issue_types": sorted(spatial_issue_types),
     "missing_spatial_review_required": missing_spatial_review,
     "spatial_connectable_issue_types": unsafe_spatial_connect,
