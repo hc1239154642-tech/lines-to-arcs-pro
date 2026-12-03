@@ -354,7 +354,7 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_equal [0,1],issue[:segment_a_indices]
     assert_equal [0,1],issue[:segment_b_indices]
     report=TopologyReviewSession.report(session)
-    assert_equal 4,report[:issues].first[:related_segment_pairs].length
+    assert_equal 4,report['issues'].first['related_segment_pairs'].length
   end
 
   def test_nonplanar_records_use_3d_review_and_never_offer_native_weld
