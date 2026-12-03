@@ -370,7 +370,13 @@ module LTA_R83_HostAcceptance
               'Group recovery lost upstream DXF entity handles')
       assert!(provenance['source_mapping_method']=='nearest_source_edge_midpoint_hint',
               'source-to-output mapping was not labelled as a hint')
-      review=output_edge.attribute_dictionary('LinesToArcs3 TopologyReview',false)
+      output_id=provenance['source_output_edge_persistent_id'].to_i
+      assert!(output_id==edge.persistent_id,
+              'Group recovery output Edge persistent_id was not stored accurately')
+      hint_id=provenance['source_edge_persistent_id_hint'].to_i
+      assert!(source_persistent_ids.include?(hint_id),
+              'Group recovery nearest-source Edge hint is outside the recorded source ID set')
+      review=edge.attribute_dictionary('LinesToArcs3 TopologyReview',false)
       assert!(review && review['schema']=='lta-r3-topology-review-v1',
               'Group recovery output did not persist the shared topology review schema')
       assert!(review['session_json']==record[:topology_review_session_json] &&

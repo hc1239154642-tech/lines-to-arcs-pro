@@ -106,7 +106,8 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] 普通 Component 可安全恢复
 - [ ] 共享 ComponentDefinition 被保护，不得误改其他实例
 - [ ] 嵌套共享定义被保护
-- [ ] 来源 Edge persistent_id 与输出 Edge persistent_id 有记录
+- [ ] 每条输出 Edge 的 `source_output_edge_persistent_id` 与实际 `edge.persistent_id` 一致
+- [ ] `source_edge_persistent_id_hint` 必须属于该笔画的 `source_edge_persistent_ids_json`，并明确标记为最近中点提示
 - [ ] 上游 DXF handle 元数据保留；无一对一依据时不得虚称精确一对一映射
 
 ## 7. 事务、保存与回退

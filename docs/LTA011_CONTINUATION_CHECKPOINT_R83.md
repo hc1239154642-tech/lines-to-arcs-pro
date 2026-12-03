@@ -262,3 +262,11 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 第一轮实机清单增加 R3.4 决策重基、R3.5 3D 间隙、R3.6 精确端点例外和构建证据完整性步骤。
 - RBZ 构建身份增加完整 Ruby/Python 测试文件 SHA-256 清单、宿主验收脚本 SHA-256 和清单 SHA-256，便于核对安装包与验收证据属于同一提交。
 - 这些是新增的验收覆盖，不代表已执行；GitHub Runner 仍未启动任何步骤，RBZ Artifact 与 SketchUp 2026 实机结果继续保持 NOT RUN。
+
+
+### R3.8｜Group Recovery 宿主回读修正与 manifest 对齐
+- 修复 SketchUp 2026 宿主脚本 Group Recovery 回读循环中的未定义 `output_edge` 变量，统一使用当前循环 Edge。
+- 新增断言：输出 Edge 存储的 persistent_id 必须等于真实 `edge.persistent_id`；最近来源 Edge hint 必须属于完整来源 Edge ID 集合。
+- 实机清单同步增加输出 ID 与来源 hint 的核验步骤；不把最近中点 hint 误称为严格一对一映射。
+- 外部 manifest 补齐二维默认分离例外字段，与嵌入式 BUILD-IDENTITY 的审核门禁记录保持一致。
+- 尚未执行宿主脚本；Runner 分配阻断仍在，不能将脚本修正记为实机 PASS。
