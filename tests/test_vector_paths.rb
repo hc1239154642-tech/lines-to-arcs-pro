@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 require 'minitest/autorun'
 require 'json'
-require_relative '../lines_to_arcs_3_vectorp1_round3_geom_test/lib/lines_to_arcs3/vector_paths'
+require_relative '../r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib/lines_to_arcs3/vector_paths'
 
 class VectorPathsTest < Minitest::Test
   def setup

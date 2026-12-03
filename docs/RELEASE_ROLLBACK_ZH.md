@@ -15,7 +15,8 @@
 
 ## 安全回退
 
-- 原始 beta.7 RBZ、源码 ZIP 和第三轮局部修复 TEST 用于回退；校验哈希后选择所需历史版本。
+- 原始 beta.7 RBZ、P1 Round3 历史包、beta.12 R83 基线 RBZ 和源码 ZIP 分片统一保存在 `immutable_baselines/`；校验 SHA-256 后才可用于回退或比对。
+- 当前 R3 TEST 包只从 GitHub Actions Artifact 获取；不得把 `immutable_baselines/` 中的基线包当作本轮新包。
 - **每次只启用一个 Lines To Arcs 版本**，禁用后重启再切换版本。
 - 保留生产 SKP 母版，不在唯一文件上执行测试；异常先保存 Ruby Console 和诊断日志，再恢复备份。
 - Git 只提交源码、合成样件和必要 TEST 安装包；大型历史压缩包需注意托管容量和权利归属。私有仓库不自动等于许可可分发。

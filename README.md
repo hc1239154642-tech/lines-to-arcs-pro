@@ -8,11 +8,11 @@
 
 - **唯一产品基线**：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`。
 - **集成分支**：`feature/lta011-dxf-recovery-r83`。
-- **当前源码检查点**：`039c3081c12f4c77701434f2b48af65392f55434`。
+- **源码定位**：以集成分支当前 HEAD 为准；README 不固定易过期的提交 SHA。
 - **PR #8**：Draft / TEST-only。
 - R3 的 2D/3D 拓扑审核、人工决定、空间分类、批量连接门禁、TEST 包构建脚本和实机清单已进入集成分支。
 - **本轮 R3 RBZ 尚未构建**。GitHub Actions jobs 在 Runner 分配前结束（`runner_id=0`、`steps=[]`），完整自动回归未执行。
-- `releases/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz` 是指定的不可变基线包，不含本轮 R3 全部修改；**不要把它当作本轮实机测试包安装验收**。
+- `immutable_baselines/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz` 是指定的不可变基线包，不含本轮 R3 全部修改；**不要把它当作本轮实机测试包安装验收**。
 - 第一轮实机包必须由 R83 专用构建流程生成，并同时提供 RBZ、SHA-256、manifest、BUILD-IDENTITY、宿主脚本和中文测试清单。
 
 ## ✨ 为什么做这个插件？
@@ -32,7 +32,7 @@
 | TEST RBZ 构建器 | [build_r83_test_rbz.py](scripts/build_r83_test_rbz.py) |
 | GitHub 自动化测试 | [Actions](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions) |
 
-**版本对应提醒：** `releases/` 中的同名 beta.12 R83 RBZ 只作为不可变基线。R3 新源码的安装包尚未生成；在自动回归真正执行并通过、RBZ 构建回读完成前，不提供旧包替代。
+**版本对应提醒：** `immutable_baselines/` 中的同名 beta.12 R83 RBZ 只作为不可变基线。R3 新源码的安装包尚未生成；在自动回归真正执行并通过、RBZ 构建回读完成前，不提供旧包替代。
 
 ## 🚀 快速安装（Windows / SketchUp 2026）
 
@@ -58,11 +58,11 @@
 - SVG：内联 `style` 优先于同元素 presentation attributes；隐藏父组允许可见子元素覆写 `visibility`，但 `display:none` 仍阻断子元素。
 - DXF：关闭/冻结图层及实体隐藏标记必须在实体转换和边界计算前统一排除；隐藏几何不参与宽度、范围与毫米比例推断。
 - SVG 极小 Bézier 的 `EPS=1e-8` 为**源坐标**阈值，尚未证明不同物理标定下的预览及模型构造可用性。
-- 以上修复尚未生成新的可安装 RBZ；仓库 `releases/` 中原有 TEST 包**不含本轮变更**。
+- 以上修复尚未生成新的可安装 RBZ；仓库 `immutable_baselines/` 中原有 TEST 包**不含本轮变更**。
 
 [本轮缺陷与回归记录](docs/VISIBILITY_EXTRACTION_REVIEW_ZH.md)
 
-### P1 Round3 重点修复
+### 现行矢量导入与边界保护
 
 - SVG 旋转与镜像圆弧、仿射变换后的退化贝塞尔；父子透明度合成和零线宽安全检查。
 - DXF 正负 Bulge、单位缺失和非 WCS 法向的边界处理。
@@ -102,8 +102,10 @@ R83 当前宿主验收脚本包含事务故障注入：在真实几何创建后�
 ```powershell
 # 在仓库根目录；Python 3 / Ruby 环境须自行安装
 python -m unittest discover -s tests -p "test_*.py" -v
-ruby -c .\lines_to_arcs_3_vectorp1_round3_geom_test.rb
-ruby -I . tests/test_vector_p1_mathematics.rb
+ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/test_vector_paths.rb
+ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/test_vector_p1_mathematics.rb
+ruby -c .\r83_baseline_source\lines_to_arcs_3_r83_nativejunction_test.rb
+ruby -c .\tests\r83\R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb
 ```
 
 这些命令只是例子，部分用例依赖可用的 Python PDF/DXF 适配器和 SketchUp Mock。执行前检查 [测试与发布门槛](docs/QUALITY_GATES_ZH.md) 中的依赖和测试类型。GitHub CI 即使通过，也**不能**替代 SketchUp 2026 Windows 的真实 `ArcCurve`、Undo/Redo、保存重开、Face/Edge 完整性验收。
@@ -112,18 +114,19 @@ ruby -I . tests/test_vector_p1_mathematics.rb
 
 ```text
 lines-to-arcs-pro/
-├── README.md / README.en.md
-├── lines_to_arcs_3_vectorp1_round3_geom_test.rb
-├── lines_to_arcs_3_vectorp1_round3_geom_test/  # 实际运行入口、Ruby 引擎、外部适配器
-├── fixtures/                                   # 合成真值 PDF/SVG/DXF 样件
-├── tests/                                      # Python/Ruby/宿主验收脚本
-├── audit_logs/ / patches/                     # 修复前后日志与 diff
-├── immutable_baselines/parts/                 # 原始 beta.7 源码 ZIP 无损分片；使用脚本重组
-├── releases/                                   # 独立 TEST RBZ
-└── docs/                                       # 使用、架构、开发与复盘
+├── r83_baseline_source/       # 唯一现行 beta.12 R83 源码快照
+├── tests/                     # 当前 R83 / SVG / PDF / DXF 自动化与宿主验收
+├── fixtures/                  # 合成真值 PDF/SVG/DXF 样件
+├── scripts/                   # R83 构建与 beta.7 源码分片校验重组
+├── immutable_baselines/       # beta.12 R83 基线包、beta.7 回退包及原始源码分片
+├── audit_logs/                # 历史失败、修复、回归及审计证据
+├── docs/                      # 现行说明、计划、门禁与 archive 历史文档
+└── .github/workflows/         # 唯一 R83 自动回归与 TEST RBZ 构建工作流
 ```
 
-历史 beta.7 源码 ZIP 因 GitHub 单次上传限制以无损分片保存，仅供对应历史版本考证与回退；**不得作为当前 R83 的开发、恢复或构建来源**。当前 SketchUp 曲线重建基线固定为 `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`，构建时必须核对该 RBZ 的 SHA-256 与包内 BUILD-IDENTITY。历史分片重组说明见 [回退说明](immutable_baselines/README.md)。
+本地构建产物写入 `dist/`，临时文件写入 `tmp/`；两者均由 `.gitignore` 排除，不提交生成物。当前 R3 安装包由 GitHub Actions 作为 Artifact 提供，不把基线 RBZ 当作 R3 新包。
+
+历史 beta.7 源码 ZIP 以无损分片保存在 `immutable_baselines/parts/`；原始 beta.7、历史 P1 Round3 和 beta.12 R83 基线包均归档于 `immutable_baselines/`。这些文件只用于回退、比对和构建身份核验，不是当前 R3 安装包。
 
 ## 📚 开发复盘、工作流与问题报告
 

@@ -3,13 +3,14 @@
 ## 安装前
 
 - 确认当前程序是 **SketchUp 2026 Windows**，已将生产 SKP 复制成测试副本，并保存单独的备份。
-- 通过 [仓库](https://github.com/hc1239154642-tech/lines-to-arcs-pro) 获取 `releases/` 中的 `.rbz`；本版名称含 `Round3_GeometryBoundary_TEST`。
+- 从 GitHub 仓库的 Actions → `R83 source regressions and TEST RBZ` 下载最新成功运行产生的 R3 TEST Artifact，并核对 RBZ、SHA-256、manifest、BUILD-IDENTITY 的提交号一致。
+- `immutable_baselines/` 中的 beta.12 R83 RBZ 是构建基线，不是 R3 新包；历史 beta.7 P1 Round3 RBZ 也不得用于当前 R3 验收。
 - 如果安装过 beta.7、GateAlpha 或其他 P0/P1 TEST，**先禁用其他版本并重启 SketchUp**，避免相同 `LinesToArcs3` Ruby 常量冲突。
 
 ## 安装步骤
 
 1. SketchUp：**窗口 → 扩展程序管理器 → 安装扩展程序**；选中 `.rbz`。
-2. 观察扩展菜单是否出现 `Import Vector PDF / SVG / DXF [P1 TEST]` 及诊断日志导出命令。
+2. 观察扩展菜单中的矢量导入、群组曲线恢复及诊断日志命令是否正常注册。
 3. Python 3 需由用户在 Windows 上自行安装。只安装所需第三方依赖，例如：
 
 ```powershell

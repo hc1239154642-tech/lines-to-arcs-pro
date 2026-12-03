@@ -4,7 +4,7 @@ import hashlib, json, os, re, subprocess, zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "r83_baseline_source"
 EXT = SOURCE / "lines_to_arcs_3_r83_nativejunction_test"
-BASELINE = ROOT / "releases" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
+BASELINE = ROOT / "immutable_baselines" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
 DIST = ROOT / "dist"
 NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3"
 RBZ = DIST / f"{NAME}.rbz"

@@ -4,7 +4,7 @@ from pathlib import Path
 import fitz
 import ezdxf
 ROOT=Path(__file__).resolve().parents[1]
-HELPER=ROOT/'lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py'
+HELPER=ROOT/'r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/tools/vector_p1_extract.py'
 
 def run(source, *options):
     with tempfile.TemporaryDirectory() as d:

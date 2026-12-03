@@ -18,3 +18,7 @@ node_modules/
 
 # Original source ZIP is archived as verified Git chunks
 /immutable_baselines/Lines_To_Arcs_3.0.0-beta.7_Source.zip
+
+# Local generated build outputs
+/dist/
+/tmp/

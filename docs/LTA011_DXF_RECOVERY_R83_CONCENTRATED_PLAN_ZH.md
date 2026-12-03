@@ -28,7 +28,7 @@
 ### 1.2 已发现可复用资产
 
 主线当前存在：
-- `lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py`：外部 Python 矢量解析器；当前 `dxf_extract` 已处理 LINE、ARC、CIRCLE、LWPOLYLINE（含正负 Bulge）、INSUNITS、图层可见性、颜色、边界及 JSON 输出。
+- `r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/tools/vector_p1_extract.py`：外部 Python 矢量解析器；当前 `dxf_extract` 已处理 LINE、ARC、CIRCLE、LWPOLYLINE（含正负 Bulge）、INSUNITS、图层可见性、颜色、边界及 JSON 输出。
 - `tests/test_vector_p1_extract.py`：实际 DXF 样件测试，覆盖原生圆、弧、Bulge、直线和拒绝样本。
 - `tests/test_round3_geometry_boundaries.py`：隐藏/冻结图层、单位缺失、非 WCS 法向等 DXF 边界样本。
 - `docs/LTA011_阶段实施矩阵与质量门槛.md`、`docs/ARCHITECTURE_ZH.md`：已有矢量输入架构和阶段说明。
@@ -423,7 +423,7 @@ flowchart TD
 - SketchUp 2026 宿主验收脚本；
 - 第一轮中文测试清单。
 
-完整自动回归执行通过、包内回读通过后，才交付第一轮测试包。禁止使用旧 `releases/` 包替代。
+完整自动回归执行通过、包内回读通过后，才交付第一轮测试包。禁止使用 `immutable_baselines/` 中的基线包替代。
 
 ### 实机测试分三轮
 - **Host Round 1｜安装与兼容**：安装身份、中文菜单/图标、启动、基础 Edge/位图/矢量入口、旧功能不回退。
