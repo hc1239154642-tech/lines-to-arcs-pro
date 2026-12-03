@@ -89,14 +89,14 @@ module LinesToArcs3
       id=item[:issue_id].to_s
       @topology_decision_history << @topology_decisions.dup
       @topology_decisions[id]='keep_separate'
-      VectorDiagnostics.mark('topology_issue_decision',issue_id:id,decision:'keep_separate')
+      VectorDiagnostics.mark('topology_issue_decision',issue_id:id,decision:'keep_separate') if defined?(VectorDiagnostics)
       true
     end
 
     def undo_topology_issue_decision
       return false if @topology_decision_history.empty?
       @topology_decisions=@topology_decision_history.pop
-      VectorDiagnostics.mark('topology_issue_decision_undo')
+      VectorDiagnostics.mark('topology_issue_decision_undo') if defined?(VectorDiagnostics)
       true
     end
 
