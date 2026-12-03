@@ -6,8 +6,8 @@
 - 集成批次：`LTA-011 R3`
 - 内部构建版本：`3.0.0-beta.12-r8-test.9`
 - 安装包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
-- 源码提交：`7df70d515abddffa9832ddfda6c7adcc7d4420f7`
-- SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`
+- 源码提交：`62bc753eb4ad025ffdc2b7f82c4e697d943df1e4`
+- SHA-256：`12ad1e3a767e7480a28e7172de2baccca99aef49dbd7f9500cb51eefd29154c1`
 
 **发布级别：TEST ONLY。本文是候选构建说明，不是 Stable 正式发布公告。**
 
@@ -24,7 +24,7 @@
 ## 制品身份与大小
 
 - RBZ 文件大小：218,251 bytes（约 213.1 KiB）。
-- SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`。
+- SHA-256：`12ad1e3a767e7480a28e7172de2baccca99aef49dbd7f9500cb51eefd29154c1`。
 - 安装包源码树：`d4c496533c7898ed00e8fbb46a6d301ea057fbee`。
 - 制品提交：`9548d71660da34c4f644632efd6f3ff26caa7f50`；该提交在源码提交之后增加构建制品和元数据，不改变 RBZ 内记录的源码提交身份。
 - 以 SHA-256 和包内 `BUILD-IDENTITY.json` 识别制品，不以文件名或文件大小单独判断。
@@ -40,7 +40,7 @@
 
 | 门禁 | 当前状态 |
 |---|---|
-| GitHub Actions 完整回归 | PASS；[Run 47074969914](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47074969914) |
+| GitHub Actions 完整回归 | PASS；[Run 47078041369](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47078041369) |
 | SketchUp 2026 Windows / Ruby 3.2 安装加载 | NOT RUN |
 | 原生 ArcCurve / Circle / Vertex 回读 | NOT RUN |
 | 2D / 3D 拓扑人工决策与连接安全 | NOT RUN |
