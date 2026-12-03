@@ -2,8 +2,9 @@
 
 - 日期：2026-12-03
 - 唯一产品基线：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
-- 审计源码起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
-- 审计性质：源码静态审计；未执行 Windows SketchUp 2026 实机操作
+- 初始审计源码起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
+- R1 实施检查点：`248a3af4175724f277e62de8acb5a30fc275a1bb`
+- 审计性质：源码静态审计 + 本地独立几何逻辑夹具；未执行仓库完整单测或 Windows SketchUp 2026 实机操作
 - 状态词：SOURCE_PRESENT / WIRED / PARTIAL / NOT_RUN
 
 ## 1. 真实用户入口已存在
@@ -20,17 +21,17 @@ R83 `loader.rb` 注册：
 
 ## 2. DXF parser 已有能力
 
-文件：`lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py`
+文件：`r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/tools/vector_p1_extract.py`
 
-当前可见 `dxf_extract`：
-- LINE → line
-- ARC/CIRCLE → 若干 `elliptical_arc` 记录（圆弧以 rx=ry 表示）
-- LWPOLYLINE → line 或由 Bulge 推导的 `elliptical_arc`
-- 读取 `$INSUNITS`；映射英寸、英尺、毫米、厘米、米等常见单位；单位为 0 时不推断毫米宽度
-- 排除关闭/冻结图层和不可见实体
-- 读取图层、颜色、原始边界，生成 `lta-vector-paths-v1` JSON
-- 对非 WCS 法向 ARC/CIRCLE、非平面 LWPOLYLINE、Z 非零 LINE 采取拒绝策略
-- 当前可见代码对传统 POLYLINE、INSERT/Block、ELLIPSE、SPLINE 未形成完整支持证据；不得宣称全实体覆盖
+当前 R83 `dxf_extract`：
+- LINE → line，并保留原始端点。
+- ARC/CIRCLE → `circular_arc` 语义段；CIRCLE 当前拆成四个 90° 子段，但保留原始中心、半径、起止角/扫掠和源实体 handle。
+- LWPOLYLINE → line 或 `circular_arc` Bulge；保留原始 Bulge 正负值、顶点索引、源 handle。
+- 每个 stroke/segment 保留 `source_handle`、`source_entity_type`、`source_entity_segment_index`；新增 `source_geometry` 保存坐标变换前的原始几何参数。
+- 读取 `$INSUNITS`；映射英寸、英尺、毫米、厘米、米等常见单位；单位为 0 时不推断毫米宽度。
+- 排除关闭/冻结图层和不可见实体；读取图层、颜色、原始边界，输出 `lta-vector-paths-v1` JSON。
+- 对非 WCS 法向 ARC/CIRCLE、非平面 LWPOLYLINE、Z 非零 LINE 采取拒绝策略。
+- 可见 TEXT/MTEXT/DIMENSION 以 LTA-012 pending 错误拒绝；POINT 计数后忽略。传统 POLYLINE、INSERT/Block、ELLIPSE、SPLINE 尚无完整支持证据，必须明确拒绝，不得宣称全实体覆盖。
 
 已有测试文件：
 - `tests/test_vector_p1_extract.py`
@@ -38,16 +39,18 @@ R83 `loader.rb` 注册：
 
 已存在测试样本：DXF circle、arc、LWPOLYLINE bulge、line、非平面拒绝、未知实体拒绝、关闭/冻结图层、单位缺失、非 WCS 法向拒绝。测试脚本存在不等于当前 feature branch/本轮 CI 已实际执行通过。
 
-## 3. 发现的核心语义损失
+## 3. DXF 圆弧语义损失：R1 已实现首轮修复
 
 文件：`lib/lines_to_arcs3/vector_paths.rb`
 
-- `validate_payload!` 只接受 `lta-vector-paths-v1`。
-- `vector_points` 将 line、cubic、elliptical_arc 统一转成点链。
-- `sample_elliptical_arc!` 将 DXF 圆弧（即使 rx=ry）离散为点。
-- `fit_strokes` 随后将点链送入 HybridEngine，尝试重新识别 line/arc/closed_circle。
+- `lta-vector-paths-v1` 向后兼容；新增 `circular_arc` 分支，不更换公共 schema。
+- `vector_points` 仍生成预览/拓扑分析用点链，但对原生 DXF 圆弧不再把这条点链送入 Hybrid 重新拟合。
+- `analytic_circular_fit` 只在整条 stroke 全部为同一圆心/半径、连续、同向的 `circular_arc` 段时成立；直接输出 R83 `:arc` / `:closed_circle` fit 结果，保留圆心、半径、法向、扫掠和端点锁定。
+- CIRCLE 的四个四分之一段可合并为一个原生整圆候选；Bulge 正负方向会映射到相反法向。
+- 预览点链的离散误差与原生几何误差分开记录；原生 ArcCurve 输出时不把预览弦误差计入源几何误差。用户强制退回采样 Edge 时，必须将预览弦误差重新计入 0.10 mm 总预算。
+- 解析参数有浮点安全余量，但未使用形式区间算术；宿主回读仍是必须的独立门禁。
 
-结论：现有流程可以“DXF 圆弧 → 采样折线 → R83 拟合 → 原生 ArcCurve 候选”，但未证明直接保留原始 ARC/CIRCLE 的精确实体语义。此流程可能引入不必要的离散化与重新拟合误差。BATCH 03 应增加 analytic circular_arc 语义分支，优先直接构造精确参数证书；只有来源语义丢失或几何被人工修改时，才回退 Hybrid 拟合。
+仍未解决：混合 LINE+ARC 的复合 stroke、一般椭圆/Bezier、非平面 OCS、INSERT 变换不能宣称已保留为精确原生圆弧；不满足 analytic 条件的路径仍走原 Hybrid/有证书采样流程。
 
 ## 4. 现有拓扑审核与连接限制
 
@@ -73,13 +76,15 @@ R83 `loader.rb` 注册：
 
 ### 4.4 R83NativeTopology
 文件：`lib/lines_to_arcs3/r83_native_topology.rb`
-- 当前提交入口只接受恰好一个 CONNECT 请求。
-- 仅连接两条开放 stroke；要求同一 Z 平面。
-- 当前仅允许被识别为直线的连接对象，禁止静默替换原生 ArcCurve。
-- 每条输入最多 300 段；有端点/交点参数、共享顶点度数、Edge 数和回读检查。
-- 未支持多连接组件、多个独立 junction 的原子事务与拓扑全局一致性。
+- 保留单 junction 的既有 `prepare/write!` 路径。
+- 新增 `prepare_batch` / `write_batch!`，允许一次提交多个显式批准的 CONNECT 请求；单一 source stroke 可以参与不同 stroke-pair 的多个 junction。
+- batch graph 当前上限：64 个 junction、64 条 source stroke、10,000 条输出 Edge；每条输入 stroke 仍受 300 段限制。
+- 仍要求同一 Z 平面；连接源对象必须是直线候选，或用户明确将源曲线退回采样 Edge 并承担其离散误差；不得静默替换原生 ArcCurve。
+- 全局图拒绝同一 stroke pair 的多个接触、重合的独立 junction，以及被纳入同一 batch graph 的未批准/KEEP SEPARATE 接触。
+- 所有连接 stroke 在一个独立 SketchUp Group 中创建；逐 junction 核验共享 Vertex/degree，并逐 Edge 回读，失败由父导入事务回滚。
+- 以上为源码实现与纯 Ruby 逻辑夹具；真实 SketchUp Vertex/Face/事务结果尚未 HOST_VERIFIED。
 
-结论：已有拓扑审核基础可复用；本轮主要扩展“多连接图计划 + 连通组件构建 + 全局度数/回读验证”，不是重写交叉检测器。
+结论：多 junction 计划与事务入口已从单连接扩展为受控 batch graph；复杂多路同点 junction、同一 stroke-pair 多接触、非平面连接仍明确拒绝。
 
 ## 5. 已导入 SketchUp Group 的恢复路径
 
@@ -94,18 +99,18 @@ R83 `loader.rb` 注册：
 ## 6. 属性与来源追溯
 
 现有矢量导入在 Group/Stroke 上写入 source filename/hash、format、page、layer、color、path、calibration、topology decisions、error certificate 等属性。应保留并扩展：
-- DXF entity handle / owner block / INSERT path（目前 source_path 主要为枚举索引，需补稳定 handle）
-- 原始 DXF entity type、原始坐标/单位、OCS/WCS 变换
-- weld mapping、原始端点与最终端点、移动距离和人工决定
-- 输出 SketchUp entity persistent_id 与 source handle 映射
+- DXF entity handle 与 entity type 已进入 stroke/segment；原始坐标、圆心、半径、角度、Bulge 正负值和顶点索引保存在 `source_geometry`。
+- `source_path` 数字索引仍保留作 UI/兼容标识；owner block / INSERT path 因尚未支持块递归，仍未实现。
+- weld mapping、原始端点与最终端点、移动距离和人工决定仍需扩展到统一持久化证书。
+- 输出 SketchUp entity persistent_id 与 DXF source handle 的双向映射尚未证明完整。
 
 ## 7. 优先级判定
 
 | ID | 发现 | 分类 | 优先级 |
 |---|---|---|---|
 | LTA011-AUD-01 | DXF 入口和 parser 已存在，不能重复开发 | DESIGN_FACT | P0 计划约束 |
-| LTA011-AUD-02 | DXF ARC/CIRCLE 先被离散，再由 Hybrid 重新拟合 | CONFIRMED_ARCHITECTURE_LIMIT | P1 |
-| LTA011-AUD-03 | R83 一次仅允许一个原生 junction | CONFIRMED_LIMITATION | P1 |
+| LTA011-AUD-02 | DXF ARC/CIRCLE 原先先离散再 Hybrid 拟合；R1 已增加同圆 analytic 直通分支 | PARTIALLY_FIXED_SOURCE_ONLY | P1 |
+| LTA011-AUD-03 | 原生拓扑连接已增加受控 batch graph；复杂多路同点/同对多接触仍拒绝 | PARTIALLY_FIXED_SOURCE_ONLY | P1 |
 | LTA011-AUD-04 | 手动 endpoint snap 仅支持开放 stroke，且 0.10 mm 上限 | CONFIRMED_LIMITATION | P1 |
 | LTA011-AUD-05 | 已导入 Group 尚未接入矢量拓扑审核闭环 | RISK_UNVERIFIED | P1 |
 | LTA011-AUD-06 | DXF POLYLINE/INSERT/ELLIPSE/SPLINE 覆盖证据不足 | RISK_UNVERIFIED | P1/P2 |
@@ -115,13 +120,18 @@ R83 `loader.rb` 注册：
 ## 8. 下一批实际编码顺序
 
 1. 先加回归锁定现有正式入口和当前行为，不更换 UI。
-2. 将 DXF parser 产物保留为带解析参数的 analytic path；补 circular_arc 类型及旧 schema 兼容。
-3. 为 VectorPaths 增加解析语义优先的 analytic conversion；解析精确、无人工位移的圆弧直接构造 R83 native fit result，不再无条件采样后重拟合。
-4. 保留 cubic/ellipse/general polyline 的现有有证书离散路径。
-5. 在独立支线设计多 junction graph plan；先对两个以上 CONNECT 的现有失败建立最小反例，不能简单删除 `requests.length==1` 限制。
-6. 新增第三方导入 Group Collector / Recovery Session，复用拓扑分析和安全预览，但保持独立事务上下文。
+2. R1 已完成 analytic circular_arc parser/VectorPaths 直通及多 junction graph 初版；下一步补复合 LINE+ARC 路径语义和精确曲线交点处理。
+3. 继续穷举/二分验证多 junction graph 的端点替换、同段多 split、多个 source stroke、未批准接触和 Edge 回读。
+4. 新增第三方导入 Group Collector / Recovery Session，复用拓扑分析和安全预览，但保持独立事务上下文。
+5. 为 source handle → SketchUp persistent_id 建立双向 provenance。
+6. 补充真实 DXF 实体样件和跨文件回归；CI Runner 修复后执行完整 Python/Ruby 测试。
 7. 每个改动必须增加真实调用入口回归；Mock 不能只返回成功值，必须兑现源文件哈希、JSON、Entities、事务和回读副作用。
 
-## 9. 证据边界
+## 9. R1 实施后证据边界
 
-本报告基于指定 Git Commit 的源码读取。未执行 Python 单测、Ruby 单测、GitHub Actions、SketchUp Windows 实机或最终 RBZ 构建。所有运行证据当前为 NOT_RUN。不得把源码存在、测试文件存在或历史记录中的 PASS 当作本轮通过。
+- 新增回归文件：`tests/test_r83_dxf_analytic.py`、`tests/r83/test_r83_vector_paths_analytic.rb`；并扩展 `tests/r83/test_r83_regressions.rb`。
+- 本地执行了独立 Python DXF 参数/来源几何逻辑夹具与 Ruby 解析/圆弧方向/多 junction 规划逻辑夹具，均 PASS；这些是复制自本轮修改的逻辑片段，不等于完整仓库测试。
+- 对真实 GitHub Actions 提交 `248a3af4175724f277e62de8acb5a30fc275a1bb`，Push 与 PR 两类 workflow 均被触发，但所有 Job 的 `runner_id=0`、`steps=[]`、无 runner_name，属于 RUNNER_NOT_STARTED；不能标为代码测试失败，也不能标为 PASS。
+- 未执行完整 Python unittest、完整 R83 Ruby Minitest、真实 SketchUp 2026 Windows 实机或最终 RBZ 构建。以上保持 NOT_RUN。
+
+不得把源码存在、测试文件存在、局部逻辑夹具 PASS 或 runner 分配失败当作宿主验收通过。
