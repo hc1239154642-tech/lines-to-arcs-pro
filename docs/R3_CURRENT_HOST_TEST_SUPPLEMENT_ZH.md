@@ -6,12 +6,10 @@
 
 - 安装包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
 - 内部版本：`3.0.0-beta.12-r8-test.9`
-- 源码提交：`7df70d515abddffa9832ddfda6c7adcc7d4420f7`
-- 源码树：`d4c496533c7898ed00e8fbb46a6d301ea057fbee`
-- RBZ 大小：218,251 bytes
-- RBZ SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`
-- 制品提交：`9548d71660da34c4f644632efd6f3ff26caa7f50`
 - 构建分类：TEST ONLY
+- RBZ 大小、SHA-256、source_commit 和 source_tree：每次下载后以仓库当前 `artifacts/*.manifest.json`、`.sha256` 及 RBZ 内 `BUILD-IDENTITY.json` 三方一致为准。
+
+CI 会在源码或构建文档变化后重新生成测试包，因此旧的大小、SHA 和构建提交不能继续当作当前值。
 
 ## 对旧清单尾部历史基线的说明
 
