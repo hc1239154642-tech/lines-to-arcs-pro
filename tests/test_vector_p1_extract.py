@@ -41,7 +41,16 @@ class P1ActualFileTests(unittest.TestCase):
         self.assertEqual(len(data['strokes']),3)
         self.assertTrue(data['strokes'][0]['closed'])
         self.assertEqual([s['type'] for s in data['strokes'][1]['segments']],['cubic','cubic'])
-        self.assertEqual(data['strokes'][2]['segments'][0]['type'],'elliptical_arc')
+        bulge_arc=data['strokes'][2]['segments'][0]
+        # A DXF bulge is a circular arc when its derived radii are equal.
+        # The extractor normalizes that analytic geometry to circular_arc;
+        # expecting elliptical_arc here was a stale test assertion.
+        self.assertEqual(bulge_arc['type'],'circular_arc')
+        self.assertEqual(bulge_arc['source_entity_type'],'LWPOLYLINE')
+        self.assertEqual(bulge_arc['source_geometry']['semantic_type'],'circular_arc')
+        self.assertEqual(bulge_arc['source_geometry']['source_bulge'],1.0)
+        self.assertAlmostEqual(bulge_arc['source_geometry']['rx'],10.0,places=9)
+        self.assertAlmostEqual(bulge_arc['source_geometry']['ry'],10.0,places=9)
     def test_svg_transform_and_security_rejections(self):
         good=self.svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g transform="translate(10 20)"><line stroke="#000" x1="1" y1="2" x2="2" y2="4"/></g></svg>')
         p,data=run(good);self.assertEqual(p.returncode,0,p.stderr)
