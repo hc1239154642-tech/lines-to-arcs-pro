@@ -5,6 +5,7 @@ require 'digest'
 # R8 TEST: manual endpoint-to-endpoint alignment with immutable source baseline.
 # Does NOT weld across isolated SketchUp Groups or silently close T-junctions.
 require_relative 'topology_review'
+require_relative 'topology_review_3d'
 require_relative 'hybrid_engine'
 require_relative 'vector_paths'
 
@@ -38,6 +39,26 @@ module LinesToArcs3
         end
       end
 
+      def planar?(records)
+        normalized=normalized_records(records)
+        return false if normalized.empty?
+        z_values=normalized.flat_map { |record| record[:points].map { |point| point[2] } }
+        z_values.all? { |z| (z-z_values.first).abs<=TopologyReview::EPS }
+      end
+
+      def analysis(records)
+        normalized=normalized_records(records)
+        raise ArgumentError,'topology analysis requires at least one stroke' if normalized.empty?
+        analysis_records=normalized.map do |record|
+          {points:record[:points],closed:record[:closed]}
+        end
+        if planar?(records)
+          TopologyReview.analyze(analysis_records)
+        else
+          TopologyReview3D.analyze(analysis_records)
+        end
+      end
+
       def fingerprint(records)
         Digest::SHA256.hexdigest(JSON.generate(normalized_records(records)))
       end
@@ -50,18 +71,8 @@ module LinesToArcs3
         return base.merge(status: :empty,issues:[],complete:false,
           detail:'No valid strokes were supplied for topology review.') if normalized.empty?
 
-        all_points=normalized.flat_map { |record| record[:points] }
-        z_values=all_points.map { |point| point[2] }
-        planar=z_values.all? { |z| (z-z_values.first).abs<=TopologyReview::EPS }
-        unless planar
-          return base.merge(status: :not_applicable_3d,issues:[],complete:false,
-            detail:'Shared topology review currently certifies horizontal planar contacts only; 3D fitting/recovery remains separate.')
-        end
-
-        analysis_records=normalized.map do |record|
-          {points:record[:points],closed:record[:closed]}
-        end
-        analysis=TopologyReview.analyze(analysis_records)
+        analysis=analysis(records)
+        spatial=analysis[:status]==:reviewed_3d
         stroke_ids=normalized.map do |record|
           Digest::SHA256.hexdigest(JSON.generate(record))
         end
@@ -70,17 +81,20 @@ module LinesToArcs3
           stable={type:issue[:type].to_s,stroke_a:a,stroke_b:b,
             segment_a:issue[:segment_a],segment_b:issue[:segment_b],
             endpoint_a:issue[:endpoint_a],endpoint_b:issue[:endpoint_b],
-            distance_mm:issue[:distance_mm]}
+            parameter_a:issue[:parameter_a],parameter_b:issue[:parameter_b],
+            point_mm:issue[:point_mm],distance_mm:issue[:distance_mm]}
           pair=[
-            [stroke_ids.fetch(a),issue[:segment_a],issue[:endpoint_a]],
-            [stroke_ids.fetch(b),issue[:segment_b],issue[:endpoint_b]]
+            [stroke_ids.fetch(a),issue[:segment_a],issue[:endpoint_a],issue[:parameter_a]],
+            [stroke_ids.fetch(b),issue[:segment_b],issue[:endpoint_b],issue[:parameter_b]]
           ]
-          id=Digest::SHA256.hexdigest(JSON.generate([stable[:type],pair,stable[:distance_mm]]))[0,20]
+          id=Digest::SHA256.hexdigest(JSON.generate([stable[:type],pair,stable[:point_mm],stable[:distance_mm]]))[0,20]
           stable.merge(issue_id:id)
         end
-        base.merge(status: :reviewed,issues:issues,counts:analysis[:counts],
-          segment_count:analysis[:segment_count],
+        base.merge(status:spatial ? :reviewed_3d : :reviewed,issues:issues,
+          counts:analysis[:counts],segment_count:analysis[:segment_count],
           requires_explicit_review:analysis[:requires_explicit_review],
+          coordinate_space:spatial ? 'world_mm_3d' : 'world_mm_xy',
+          native_connection_supported:!spatial,
           group_geometry_welded:false,complete:analysis[:complete])
       rescue StandardError => e
         base ||= {schema:SCHEMA,source:source.to_s,decisions:[]}
@@ -104,6 +118,7 @@ module LinesToArcs3
 
       def approved_issue!(session, issue_id)
         id=issue_id.to_s
+        raise ArgumentError,'native approval is not available for 3D spatial review' unless session[:status]==:reviewed
         issue=Array(session[:issues]).find { |item| item[:issue_id].to_s==id }
         raise ArgumentError,'unknown topology issue ID' unless issue
         approved=Array(session[:decisions]).any? do |decision|
@@ -128,8 +143,12 @@ module LinesToArcs3
           count=Array(session[:issues]).length
           count.zero? ? '拓扑复核：未发现跨笔画交叉或端点间隙；未自动焊接。' :
             "拓扑复核：发现 #{count} 处交叉/接触/端点间隙；未自动焊接，须独立确认。"
+        when :reviewed_3d
+          count=Array(session[:issues]).length
+          count.zero? ? '三维空间拓扑复核完成：未发现精确空间接触或端点间隙；仅分类，不自动焊接。' :
+            "三维空间拓扑复核：发现 #{count} 处空间交叉/接触/端点间隙/重叠；仅分类，禁止自动焊接。"
         when :not_applicable_3d
-          '拓扑复核：当前输入为非水平共面几何，未执行平面拓扑判定；不改变 3D 曲线处理。'
+          '拓扑复核：三维空间复核不适用，未生成连接结论。'
         when :blocked
           "拓扑复核未完成：#{session[:detail]}；不生成拓扑连接结论。"
         else
@@ -161,7 +180,7 @@ module LinesToArcs3
       @records = clone_records(records)
       @history = []
       @edits = []
-      TopologyReview.analyze(@records)
+      self.class.analysis(@records)
     end
 
     def clone_records(records)
@@ -174,7 +193,7 @@ module LinesToArcs3
     end
 
     def issues
-      TopologyReview.analyze(@records)
+      self.class.analysis(@records)
     end
 
     def side_index(record, side)
@@ -231,6 +250,7 @@ module LinesToArcs3
       raise ArgumentError,'target index outside bounds' unless to_stroke.between?(0,@records.length-1)
       raise ArgumentError,'snap budget must be finite, >0 and <=0.10mm' unless max_snap_mm.is_a?(Numeric) &&
         max_snap_mm.finite? && max_snap_mm>0 && max_snap_mm<=MAX_SNAP_MM
+      raise ArgumentError,'manual endpoint snap is currently limited to horizontal planar topology; 3D spatial review is classification-only' unless self.class.planar?(@records)
       source=@records[from_stroke]
       target=@records[to_stroke]
       src_index=side_index(source,from_side)
@@ -248,7 +268,7 @@ module LinesToArcs3
       raise ArgumentError,'cumulative movement from original source exceeds 0.10 mm' if displaced>MAX_SNAP_MM
       candidate[from_stroke][:manual_topology_displacement_mm]=displaced
       recertify!(candidate[from_stroke])
-      issues=TopologyReview.analyze(candidate)
+      issues=self.class.analysis(candidate)
       event={stroke_from:from_stroke+1,side_from:from_side.to_s.downcase,
              stroke_to:to_stroke+1,side_to:to_side.to_s.downcase,
              movement_mm:d.round(9),maximum_original_displacement_mm:displaced.round(9),
