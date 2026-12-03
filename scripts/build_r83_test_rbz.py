@@ -6,7 +6,7 @@ SOURCE = ROOT / "r83_baseline_source"
 EXT = SOURCE / "lines_to_arcs_3_r83_nativejunction_test"
 BASELINE = ROOT / "releases" / "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz"
 DIST = ROOT / "dist"
-NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R2"
+NAME = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3"
 RBZ = DIST / f"{NAME}.rbz"
 IDENTITY_NAME = "BUILD-IDENTITY.json"
 IDENTITY_MEMBER = "lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json"
@@ -56,6 +56,9 @@ with zipfile.ZipFile(BASELINE) as old:
 
 HOST_TEST = ROOT / "tests" / "r83" / "R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb"
 if not HOST_TEST.is_file(): raise SystemExit("SketchUp 2026 host acceptance script missing")
+CHECKLIST = ROOT / "docs" / "LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md"
+if not CHECKLIST.is_file(): raise SystemExit("R3 first-host test checklist missing")
+checklist_sha = sha256(CHECKLIST.read_bytes())
 files = [SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb"] + sorted(p for p in EXT.rglob("*") if p.is_file())
 file_manifest = {p.relative_to(SOURCE).as_posix(): sha256(p.read_bytes()) for p in files}
 identity = {
@@ -66,7 +69,9 @@ identity = {
     "extension_version": ev.group(1), "source_file_count": len(files),
     "source_files_sha256": file_manifest, "toolbar_icons_preserved": len(icon_paths),
     "chinese_reason_labels": len(labels), "untranslated_reason_keys": missing,
-    "host_acceptance": "REQUIRED — not certified by this build"
+    "host_acceptance": "REQUIRED — not certified by this build",
+    "host_acceptance_checklist": CHECKLIST.name,
+    "host_acceptance_checklist_sha256": checklist_sha
 }
 identity_bytes = json.dumps(identity, ensure_ascii=False, indent=2).encode("utf-8")
 DIST.mkdir(exist_ok=True)
@@ -94,9 +99,12 @@ package_sha = sha256(RBZ.read_bytes())
     "baseline_rbZ_sha256": baseline_sha, "version": ev.group(1), "source_file_count": len(files),
     "toolbar_icons_preserved": len(icon_paths), "chinese_reason_labels": len(labels),
     "untranslated_reason_keys": missing,
-    "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required"
+    "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required",
+    "host_acceptance_checklist": CHECKLIST.name,
+    "host_acceptance_checklist_sha256": checklist_sha
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 (DIST / HOST_TEST.name).write_bytes(HOST_TEST.read_bytes())
+(DIST / CHECKLIST.name).write_bytes(CHECKLIST.read_bytes())
 print(json.dumps({"package": RBZ.name, "package_sha256": package_sha, "source_commit": commit,
                   "source_tree": tree, "source_file_count": len(files), "embedded_build_identity": True},
                  ensure_ascii=False, indent=2))

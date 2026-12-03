@@ -1,0 +1,139 @@
+# Lines To Arcs beta.12 R83｜第一轮 SketchUp 2026 实机测试清单
+
+> 本清单对应 R3 TEST 候选包。安装包只用于测试，不代表稳定版或实机认证已经通过。必须记录实际结果；未执行项保持 NOT RUN，不得改写成 PASS。
+
+## 0. 测试对象与环境
+
+- 产品基线：\`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST\`
+- 内部版本：\`3.0.0-beta.12-r8-test.9\`
+- 目标宿主：Windows + SketchUp 2026（Ruby 3.2）
+- 包分类：TEST ONLY
+- 测试模型：新建空白测试模型；不要使用唯一生产模型
+- 安装前备份当前 R83 插件目录及测试模型
+
+## 1. 安装包真实性核验
+
+1. 解压 GitHub Actions 下载的测试制品。
+2. 确认存在：
+   - \`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz\`
+   - 对应 \`.sha256\`
+   - 对应 \`.manifest.json\`
+   - \`BUILD-IDENTITY.json\`
+   - \`R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb\`
+   - \`LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md\`
+3. PowerShell 执行：
+
+\`\`\`powershell
+Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorithm SHA256
+\`\`\`
+
+4. 将结果与 \`.sha256\` 文件逐字比对。
+5. 打开 \`BUILD-IDENTITY.json\`，核对：
+   - \`classification = TEST ONLY\`
+   - \`source_commit\` 与本次发布提交一致
+   - \`source_baseline_rbZ\` 指向指定 beta.12 R83 基线
+   - \`source_baseline_sha256\` 存在且与仓库基线一致
+   - \`host_acceptance\` 明确为 REQUIRED
+6. 若文件缺失、SHA 不符、提交号不一致，停止安装，结果记为 FAIL。
+
+## 2. 安装与加载
+
+1. 关闭所有 SketchUp 进程。
+2. 备份并移出旧版同名测试扩展，避免同名目录重复加载。
+3. 启动 SketchUp 2026，通过 Extension Manager 安装 R3 RBZ。
+4. 重启 SketchUp。
+5. 检查 Plugins 菜单及工具栏：
+   - 中文名称完整
+   - 图标完整
+   - 无重复工具栏
+   - 无 Ruby Console 启动异常
+6. 打开 Ruby Console，执行随包提供的 \`R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb\`。使用实际解压路径，不要猜测路径。
+7. 保存完整 Ruby Console 输出和弹出的验收结果。脚本失败时保留第一条异常及完整 backtrace。
+
+## 3. 既有功能兼容性（P0）
+
+- [ ] 原有手动端点对齐 \`J\` 正常工作
+- [ ] 手动对齐累计移动不超过 0.10 mm
+- [ ] \`U\` 撤销最近一次手动对齐
+- [ ] 源几何变化后旧连接决定失效并要求重新审核
+- [ ] \`N/P\` 切换拓扑问题
+- [ ] \`K\` 明确保持分离
+- [ ] \`C\` 只提出连接请求，不绕过批准门禁
+- [ ] \`B\` 撤销最近一次连接决定
+- [ ] \`T\` 查看问题分类和逐项决定
+- [ ] \`L\` 导出诊断日志
+- [ ] \`Tab\` 切换笔画
+- [ ] \`F\` 显式保留源折线
+- [ ] \`X/R\` 排除/恢复路径
+- [ ] \`Enter\` 确认，\`Esc\` 取消
+- [ ] 取消或预检失败后模型实体数量不变
+
+## 4. DXF / SVG / PDF 原生几何
+
+使用独立测试文件，记录每个输入文件 SHA-256、单位、标定方式和预期几何。
+
+- [ ] DXF ARC：输出原生 ArcCurve，检查圆心、半径、法向、起止端点
+- [ ] DXF CIRCLE：输出原生闭合圆，检查 ArcCurve 与闭合性
+- [ ] LWPOLYLINE 正/负 Bulge：方向和端点正确
+- [ ] 混合 LINE + ARC：顺序、分段数量和 ArcCurve 数量正确
+- [ ] 两段及多段不同圆心 ARC：不得错误合并为一个圆
+- [ ] 非法/断裂/不支持 SPLINE：明确拒绝或按已定义策略处理，不得静默丢段
+- [ ] 0.10 mm 误差预算超限：必须拒绝
+- [ ] 选择 sampled fallback 时：离散误差计入总误差预算
+
+## 5. 拓扑审核与原生连接
+
+- [ ] 交叉、T 字、内部顶点交叉分别显示
+- [ ] 每个问题显示来源笔画、线段和稳定 Issue ID
+- [ ] 保持分离后仍保留各自独立实体
+- [ ] 未批准的连接请求不能进入 reviewed prepare
+- [ ] 批量批准仅包含明确选择的 Issue ID
+- [ ] 同一笔画对存在第二个未处理接触时，拒绝自动焊接
+- [ ] 多连接点共点或重复分割时拒绝
+- [ ] 构建后检查原生 SketchUp Vertex 的共享关系和度数
+- [ ] 每条输出 Edge 的 persistent_id 可追溯到来源笔画/实体句柄
+
+## 6. Group / Component 恢复
+
+- [ ] 选中普通 Group 恢复曲线
+- [ ] 原 Group 保留，或按既定事务规则正确更新
+- [ ] 实例变换、嵌套路径和属性不丢失
+- [ ] 普通 Component 可安全恢复
+- [ ] 共享 ComponentDefinition 被保护，不得误改其他实例
+- [ ] 嵌套共享定义被保护
+- [ ] 来源 Edge persistent_id 与输出 Edge persistent_id 有记录
+- [ ] 上游 DXF handle 元数据保留；无一对一依据时不得虚称精确一对一映射
+
+## 7. 事务、保存与回退
+
+- [ ] 正常转换后 Undo 一次，完整恢复原状
+- [ ] Redo 一次，重建结果一致
+- [ ] 在构建中注入失败，事务整体回滚
+- [ ] 失败后不残留空 Group、半条 ARC 或悬空属性
+- [ ] 保存 SKP、关闭 SketchUp、重新打开
+- [ ] 重新打开后 ArcCurve、Vertex、来源属性及审核 JSON 仍在
+- [ ] 再次 Undo/Redo 无异常
+
+## 8. 每个案例必须记录
+
+| 字段 | 记录内容 |
+|---|---|
+| Case ID | 唯一编号 |
+| 输入文件 | 文件名及 SHA-256 |
+| 环境 | SketchUp 版本、Windows 版本 |
+| 操作 | 具体步骤和参数 |
+| 预期 | 原生实体、数量、尺寸、拓扑关系 |
+| 实际 | 截图、实体检查、控制台输出 |
+| 结果 | PASS / FAIL / NOT RUN / BLOCKED |
+| 缺陷 | 最小失败案例、复现步骤 |
+| 回归 | 修复提交及复测结果 |
+
+## 9. 验收判定
+
+- 工具栏出现不等于插件验收通过。
+- Ruby Console 无异常不等于几何正确。
+- 实体数量正确不等于 ArcCurve、圆心、半径和端点正确。
+- 预览审核通过不等于原生 Vertex 已共享。
+- 本地 Ruby 测试不等于 SketchUp Windows 宿主测试。
+- 所有 P0 项、事务回滚、保存重开及来源追溯完成后，才算第一轮实机测试完成。
+- 未完成项目明确记为 NOT RUN / BLOCKED，不得核销。
