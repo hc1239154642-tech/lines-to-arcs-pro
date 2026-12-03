@@ -107,6 +107,11 @@ if not HOST_TEST.is_file(): raise SystemExit("SketchUp 2026 host acceptance scri
 CHECKLIST = ROOT / "docs" / "LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md"
 if not CHECKLIST.is_file(): raise SystemExit("R3 first-host test checklist missing")
 checklist_sha = sha256(CHECKLIST.read_bytes())
+host_test_sha = sha256(HOST_TEST.read_bytes())
+TEST_ROOT = ROOT / "tests"
+test_files = sorted(p for p in TEST_ROOT.rglob("*") if p.is_file() and p.suffix in {".rb", ".py"})
+if not test_files or HOST_TEST not in test_files: raise SystemExit("R83 automated test manifest is incomplete")
+test_file_manifest = {p.relative_to(ROOT).as_posix(): sha256(p.read_bytes()) for p in test_files}
 files = [SOURCE / "lines_to_arcs_3_r83_nativejunction_test.rb"] + sorted(p for p in EXT.rglob("*") if p.is_file())
 file_manifest = {p.relative_to(SOURCE).as_posix(): sha256(p.read_bytes()) for p in files}
 identity = {
@@ -130,7 +135,11 @@ identity = {
     "spatial_connectable_issue_types": unsafe_spatial_connect,
     "host_acceptance": "REQUIRED — not certified by this build",
     "host_acceptance_checklist": CHECKLIST.name,
-    "host_acceptance_checklist_sha256": checklist_sha
+    "host_acceptance_checklist_sha256": checklist_sha,
+    "host_acceptance_script": HOST_TEST.name,
+    "host_acceptance_script_sha256": host_test_sha,
+    "test_file_count": len(test_files),
+    "test_files_sha256": test_file_manifest
 }
 identity_bytes = json.dumps(identity, ensure_ascii=False, indent=2).encode("utf-8")
 DIST.mkdir(exist_ok=True)
@@ -167,7 +176,11 @@ package_sha = sha256(RBZ.read_bytes())
     "spatial_connectable_issue_types": unsafe_spatial_connect,
     "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required",
     "host_acceptance_checklist": CHECKLIST.name,
-    "host_acceptance_checklist_sha256": checklist_sha
+    "host_acceptance_checklist_sha256": checklist_sha,
+    "host_acceptance_script": HOST_TEST.name,
+    "host_acceptance_script_sha256": host_test_sha,
+    "test_file_count": len(test_files),
+    "test_files_sha256": test_file_manifest
 }, ensure_ascii=False, indent=2), encoding="utf-8")
 (DIST / HOST_TEST.name).write_bytes(HOST_TEST.read_bytes())
 (DIST / CHECKLIST.name).write_bytes(CHECKLIST.read_bytes())

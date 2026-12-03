@@ -255,3 +255,10 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 恢复其不属于 REVIEW_REQUIRED 的设计，并新增回归验证：默认 undecided 仍保持分离、未批准不能构建、明确 CONNECT 后 degree=2 原生计划、KEEP SEPARATE 也可记录。
 - RBZ 构建器现检查：其余二维歧义类型必须进入 REVIEW_REQUIRED；该精确端点例外必须保持“非强制审核 + 可显式 CONNECT”；全部 9 类三维问题必须强制审核且不得 CONNECT。
 - GitHub Actions 当前仍未启动任何步骤；完整单测、RBZ 构建和宿主验收保持 NOT_RUN。
+
+
+### R3.7｜实机清单、宿主脚本与构建身份统一
+- SketchUp 2026 宿主脚本新增二维精确端点默认分离/显式 CONNECT 原生 Vertex 回读，以及三维端点—线段间隙强制 KEEP SEPARATE / 禁止 CONNECT 案例。
+- 第一轮实机清单增加 R3.4 决策重基、R3.5 3D 间隙、R3.6 精确端点例外和构建证据完整性步骤。
+- RBZ 构建身份增加完整 Ruby/Python 测试文件 SHA-256 清单、宿主验收脚本 SHA-256 和清单 SHA-256，便于核对安装包与验收证据属于同一提交。
+- 这些是新增的验收覆盖，不代表已执行；GitHub Runner 仍未启动任何步骤，RBZ Artifact 与 SketchUp 2026 实机结果继续保持 NOT RUN。

@@ -152,6 +152,59 @@ module LTA_R83_HostAcceptance
      keep_separate_recorded:true,manual_planar_snap_rejected:true}
   end
 
+  def test_aligned_endpoint_default_separate(model)
+    records=[record([[0.0,0.0,0.0],[10.0,0.0,0.0]]),record([[10.0,0.0,0.0],[20.0,0.0,0.0]])]
+    records[0][:source_entity_handles]=['HOST-ALIGNED-A']
+    records[1][:source_entity_handles]=['HOST-ALIGNED-B']
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_aligned_endpoint)
+    issue=session[:issues].find { |item| item[:type]=='aligned_endpoints_not_welded' }
+    assert!(issue,'exact aligned endpoint contact was not detected')
+    assert!(session[:requires_explicit_review]==false,'safe default-separate endpoint was incorrectly forced into mandatory review')
+    decisions=LinesToArcs3::JunctionDecisions.new(LinesToArcs3::TopologyReviewSession.analysis(records),stable_issues:session[:issues])
+    default=decisions.validate!(allow_native_connections:true).first
+    assert!(default[:choice]==:undecided,'aligned endpoint default decision unexpectedly changed')
+    begin
+      LinesToArcs3::R83NativeTopology.prepare_reviewed(records,session,issue[:issue_id])
+      raise 'aligned endpoints were welded without explicit CONNECT approval'
+    rescue ArgumentError => error
+      raise unless error.message.include?('explicit approval')
+    end
+    decisions.choose!(1,:connect)
+    replayed=LinesToArcs3::TopologyReviewSession.apply_decisions(session,decisions.snapshot,actor:'host_acceptance')
+    plan=LinesToArcs3::R83NativeTopology.prepare_reviewed(records,replayed,issue[:issue_id])
+    assert!(plan[:expected_degree]==2,'aligned endpoint native plan has wrong degree')
+    group,evidence=LinesToArcs3::R83NativeTopology.write!(model.active_entities,plan)
+    assert!(group && group.valid?,'aligned endpoint native output Group invalid')
+    assert!(evidence[:shared_native_vertex] && evidence[:shared_vertex_degree]==2,'explicit aligned endpoint CONNECT did not read back one shared degree-2 Vertex')
+    {default_separate:true,explicit_connect:true,shared_vertex_degree:evidence[:shared_vertex_degree]}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
+  def test_spatial_endpoint_to_segment_review
+    records=[record([[5.0,0.05,0.0],[5.0,-5.0,0.0]]),record([[0.0,0.0,0.0],[10.0,0.0,0.0],[10.0,0.0,1.0]])]
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_3d_endpoint_gap)
+    assert!(session[:status]==:reviewed_3d && session[:complete],'3D endpoint-to-segment review session did not complete')
+    assert!(session[:issues].length==1 && session[:issues].first[:type]=='spatial_endpoint_to_segment_gap',"3D endpoint-to-segment gap was not uniquely classified: #{session[:issues].inspect}")
+    decisions=LinesToArcs3::JunctionDecisions.new(LinesToArcs3::TopologyReviewSession.analysis(records),stable_issues:session[:issues])
+    begin
+      decisions.validate!(allow_native_connections:true)
+      raise '3D endpoint-to-segment gap passed without KEEP SEPARATE'
+    rescue ArgumentError
+      # Expected: every 3D spatial contact requires an explicit separation decision.
+    end
+    begin
+      decisions.choose!(1,:connect)
+      raise '3D endpoint-to-segment gap unexpectedly allowed CONNECT'
+    rescue ArgumentError
+      # Expected: 3D spatial issues are classification-only.
+    end
+    decisions.choose!(1,:keep_separate)
+    replayed=LinesToArcs3::TopologyReviewSession.apply_decisions(session,decisions.snapshot,actor:'host_acceptance')
+    assert!(replayed[:decisions].first[:decision]=='keep_separate','3D endpoint-to-segment KEEP SEPARATE was not persisted')
+    {issue_type:'spatial_endpoint_to_segment_gap',connect_disabled:true,keep_separate_persisted:true}
+  end
+
   # Two independently approved crossings on one source stroke are
   # constructed in one native graph and retain source-handle -> Edge IDs.
   def test_native_multi_junction_batch(model)
@@ -420,6 +473,8 @@ module LTA_R83_HostAcceptance
     results = {}
     results[:shared_topology_review_session] = test_shared_topology_review_session_on_host
     results[:shared_topology_review_session_3d] = test_shared_topology_review_session_3d_on_host
+    results[:aligned_endpoint_default_separate] = test_aligned_endpoint_default_separate(model)
+    results[:spatial_endpoint_to_segment_review] = test_spatial_endpoint_to_segment_review
     results[:native_multi_junction_batch] = test_native_multi_junction_batch(model)
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
@@ -495,7 +550,8 @@ module LTA_R83_HostAcceptance
       assert!(end_analysis[:issues].length == 1 &&
               end_analysis[:issues].first[:type] == :aligned_endpoints_not_welded,
               "whole-stroke endpoint contact was not kept for explicit review")
-      results[:whole_stroke_endpoints] = 'kept separate pending explicit review'
+      assert!(end_analysis[:requires_explicit_review]==false,'aligned endpoint safe-default review contract changed unexpectedly')
+      results[:whole_stroke_endpoints] = 'default separate; CONNECT requires explicit native approval'
     ensure
       model.abort_operation
     end
@@ -511,7 +567,7 @@ module LTA_R83_HostAcceptance
       note: 'Temporary operation aborted after readback; this script does not certify save/reopen or user-driven Undo/Redo.'
     }
     puts("R83_HOST_ACCEPTANCE_RESULT=#{JSON.generate(report)}")
-    UI.messagebox("R83 实机检查通过：统一 2D/3D 拓扑审核、显式批准门禁、Group 审核记录回读、多连接点、混合 LINE+ARC、来源追溯、25 点采集、原生 ARC 回读及群组变换。\n临时测试几何已回滚。")
+    UI.messagebox("R83 实机检查通过：统一 2D/3D 拓扑审核、3D 端点—线段间隙门禁、精确端点默认分离/显式连接、Group 审核记录回读、多连接点、混合 LINE+ARC、来源追溯、25 点采集、原生 ARC 回读及群组变换。\n临时测试几何已回滚。")
     report
   rescue StandardError => e
     puts("R83_HOST_ACCEPTANCE_FAILURE=#{e.class}: #{e.message}")

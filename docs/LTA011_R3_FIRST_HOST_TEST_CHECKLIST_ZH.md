@@ -156,3 +156,30 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] 靠近另一笔画内部顶点时只报告一次，并保留两条相邻来源线段。
 - [ ] 靠近另一笔画外部端点时只生成端点—端点间隙，不重复报告。
 - [ ] 3D 间隙仅分类，不得产生原生连接或焊接。
+
+
+## 11. R3.4 人工决策重基与共享审核会话
+- [ ] 在 Vector P1 中构造一个无关笔画和多个交点；排除无关笔画后，原 Issue ID 保持稳定。
+- [ ] 一个交点选择 CONNECT、另一个选择 KEEP SEPARATE；提交重建审核快照后，两项决定都必须保留。
+- [ ] Batch graph 同时连接多个明确批准的交点，其他接触保持分离；不得把 KEEP SEPARATE 丢成未审核。
+- [ ] Group/Component Recovery 与 Vector P1 使用同一 `TopologyReviewSession.apply_decisions`；Group Recovery 仍不开放跨笔画焊接。
+- [ ] 输出 Edge 的审核 session JSON 与 decisions JSON 可读回，且与提交前一致。
+
+## 12. R3.5 三维端点—线段间隙审核
+- [ ] 三维开放端点靠近另一笔画线段内部时，报告 `spatial_endpoint_to_segment_gap`。
+- [ ] 未选择 KEEP SEPARATE 时禁止提交；选择 CONNECT 必须被拒绝。
+- [ ] 选择 KEEP SEPARATE 后，审核决定写入共享 Session；不得产生共享 Vertex 或几何焊接。
+- [ ] 内部顶点相邻两段只报告一次并保留两个来源线段；外部端点不重复生成端点—线段间隙。
+
+## 13. R3.6 二维精确端点默认分离例外
+- [ ] 两条笔画端点精确重合时，默认保持两个实体分离，不自动焊接。
+- [ ] 默认状态不强迫用户按 K；无 CONNECT 决定时不得生成原生连接计划。
+- [ ] 未经显式 CONNECT / shared-session approval，`prepare_reviewed` 必须拒绝。
+- [ ] 用户明确 CONNECT 后，输出一个共享原生 Vertex，度数为 2；Undo 后恢复两个源笔画。
+- [ ] 用户选择 KEEP SEPARATE 时仍可保存明确的分离决定。
+
+## 14. R3 构建证据完整性
+- [ ] `BUILD-IDENTITY.json` 包含完整测试文件 SHA-256 清单。
+- [ ] `R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb` 的 SHA-256 与 manifest 一致。
+- [ ] 本清单自身 SHA-256 与 manifest 一致。
+- [ ] source_commit、source_tree、RBZ SHA-256 和测试证据清单可相互核对。
