@@ -259,7 +259,26 @@ module LinesToArcs3
             raise 'unexpected output Face / edge destruction' unless created.all?(&:valid?) && stroke.entities.grep(Sketchup::Face).empty?
           end
           assert_native_result!(created,fit) if native
+          source_handles=Array(r[:source_entity_handles]).map(&:to_s).reject(&:empty?).uniq
+          source_types=Array(r[:source_entity_types]).map(&:to_s).reject(&:empty?).uniq
+          source_segment_indices=Array(r[:source_entity_segment_indices]).map { |value| Integer(value) }
+          output_edge_ids=created.filter_map { |edge| edge.persistent_id if edge.respond_to?(:persistent_id) }
           stroke.set_attribute(dict,'source_path',r[:source_path])
+          stroke.set_attribute(dict,'source_handle',r[:source_handle].to_s)
+          stroke.set_attribute(dict,'source_entity_handles_json',JSON.generate(source_handles))
+          stroke.set_attribute(dict,'source_entity_types_json',JSON.generate(source_types))
+          stroke.set_attribute(dict,'source_entity_segment_indices_json',JSON.generate(source_segment_indices))
+          stroke.set_attribute(dict,'output_edge_persistent_ids_json',JSON.generate(output_edge_ids))
+          stroke.set_attribute(dict,'output_edge_count',created.length)
+          stroke.set_attribute(dict,'source_handle_mapping_scope','source_stroke')
+          created.each do |edge|
+            edge.set_attribute('LinesToArcs3 Provenance','schema','lta-r83-vector-provenance-v1')
+            edge.set_attribute('LinesToArcs3 Provenance','source_path',r[:source_path])
+            edge.set_attribute('LinesToArcs3 Provenance','source_entity_handles_json',JSON.generate(source_handles))
+            edge.set_attribute('LinesToArcs3 Provenance','source_entity_types_json',JSON.generate(source_types))
+            edge.set_attribute('LinesToArcs3 Provenance','source_entity_segment_indices_json',JSON.generate(source_segment_indices))
+            edge.set_attribute('LinesToArcs3 Provenance','source_mapping_scope','source_stroke')
+          end
           stroke.set_attribute(dict,'source_page',r[:source_page] || @page)
           stroke.set_attribute(dict,'source_layer',r[:source_layer] || 'default')
           stroke.set_attribute(dict,'source_color_hex',r[:source_color_hex].to_s)

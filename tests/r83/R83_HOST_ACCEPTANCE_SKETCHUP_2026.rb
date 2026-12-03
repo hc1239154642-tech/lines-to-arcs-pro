@@ -53,12 +53,23 @@ module LTA_R83_HostAcceptance
     end
     decisions.choose!(1, :connect)
     decisions.validate!(allow_native_connections: true)
+    records.each_with_index do |item,index|
+      item[:source_path]=index+1
+      item[:source_entity_handles]=["HOST-#{issue_id}-#{index+1}"]
+      item[:source_entity_types]=['LINE']
+    end
     plan = LinesToArcs3::R83NativeTopology.prepare(records, issue.merge(id: issue_id))
     assert!(plan[:expected_degree] == expected_degree, "#{issue_id}: wrong planned degree")
     group, evidence = LinesToArcs3::R83NativeTopology.write!(Sketchup.active_model.active_entities, plan)
     assert!(group && group.valid?, "#{issue_id}: temporary output group invalid")
     assert!(evidence[:shared_native_vertex] == true, "#{issue_id}: no shared native Vertex readback")
     assert!(evidence[:shared_vertex_degree] == expected_degree, "#{issue_id}: wrong native Vertex degree")
+    source_map=JSON.parse(group.get_attribute('LinesToArcs3 VectorImport','source_handle_to_output_edge_persistent_ids_json').to_s)
+    records.each_with_index do |item,index|
+      ids=source_map.fetch("HOST-#{issue_id}-#{index+1}")
+      assert!(!ids.empty? && ids.all? { |id| group.entities.grep(Sketchup::Edge).any? { |edge| edge.persistent_id==id } },
+              "#{issue_id}: DXF/source handle was not mapped to output Edge persistent_ids")
+    end
     {issue: expected_type, degree: expected_degree, edge_count: evidence[:edge_count],
      shared_native_vertex: evidence[:shared_native_vertex]}
   end

@@ -138,6 +138,7 @@ module LinesToArcs3
       assert!(degree==expected_degree,'junction degree inconsistent with approved relationship')
       {
         issue_id:issue.fetch(:id),type:type,connected_source_indices:[a_id,b_id].sort,
+        source_provenance:source_provenance_for(records,[a_id,b_id].uniq),
         junction_mm:junction, expected_degree:expected_degree,
         edges:paths.flat_map { |stroke,parts| parts.map { |p,q| {stroke:stroke,a:p,b:q} } },
         maximum_numeric_shift_mm:numeric_error,
@@ -336,6 +337,7 @@ module LinesToArcs3
         issue_ids:ids,
         type: :approved_junction_graph,
         connected_source_indices:connected,
+        source_provenance:source_provenance_for(records,connected),
         junctions:junctions,
         edges:edge_parts,
         expected_edge_count:edge_parts.length,
@@ -412,18 +414,69 @@ module LinesToArcs3
        physical_source_accuracy_certified:false}
     end
 
+    def source_provenance_for(records,indices)
+      Array(indices).map do |index|
+        record=records.fetch(Integer(index))
+        {stroke_index:Integer(index),
+         source_path:record[:source_path],
+         source_entity_handles:Array(record[:source_entity_handles]).map(&:to_s).reject(&:empty?).uniq,
+         source_entity_types:Array(record[:source_entity_types]).map(&:to_s).reject(&:empty?).uniq}
+      end
+    end
+
+    def annotate_native_output_edge!(edge,stroke_index,plan,ids_by_stroke)
+      metadata=Array(plan[:source_provenance]).find do |item|
+        Integer(item[:stroke_index])==Integer(stroke_index)
+      end || {source_entity_handles:[],source_entity_types:[]}
+      dict='LinesToArcs3 Provenance'
+      edge.set_attribute(dict,'schema','lta-r83-vector-provenance-v1')
+      edge.set_attribute(dict,'source_stroke_index',Integer(stroke_index)+1)
+      edge.set_attribute(dict,'source_path',metadata[:source_path]) unless metadata[:source_path].nil?
+      edge.set_attribute(dict,'source_entity_handles_json',JSON.generate(Array(metadata[:source_entity_handles])))
+      edge.set_attribute(dict,'source_entity_types_json',JSON.generate(Array(metadata[:source_entity_types])))
+      edge.set_attribute(dict,'source_mapping_scope','source_stroke')
+      ids_by_stroke[Integer(stroke_index)] << edge.persistent_id if edge.respond_to?(:persistent_id)
+      true
+    end
+
+    def persist_native_output_map!(group,ids_by_stroke,plan)
+      provenance=Array(plan[:source_provenance]).to_h do |item|
+        index=Integer(item[:stroke_index])
+        [index,item]
+      end
+      stroke_map={}
+      handle_map=Hash.new { |hash,key| hash[key]=[] }
+      ids_by_stroke.each do |index,ids|
+        metadata=provenance[index] || {}
+        stroke_key=(metadata[:source_path] || index+1).to_s
+        stroke_map[stroke_key]=ids.compact.uniq
+        Array(metadata[:source_entity_handles]).each do |handle|
+          handle_map[handle.to_s].concat(ids.compact)
+        end
+      end
+      handle_map.each_value(&:uniq!)
+      dict='LinesToArcs3 VectorImport'
+      group.set_attribute(dict,'source_stroke_output_edge_persistent_ids_json',JSON.generate(stroke_map))
+      group.set_attribute(dict,'source_handle_to_output_edge_persistent_ids_json',JSON.generate(handle_map))
+      group.set_attribute(dict,'source_handle_mapping_scope','source_stroke')
+      true
+    end
+
     def write_batch!(root_entities,plan)
       assert!(plan.is_a?(Hash) && plan[:schema]=='lta-r83-native-topology-batch-v1',
               'batch graph plan required')
       group=root_entities.add_group
       group.name="原生共享顶点 · #{plan[:junctions].length} 个连接点"
+      ids_by_stroke=Hash.new { |hash,key| hash[key]=[] }
       plan.fetch(:edges).each do |part|
         a=part.fetch(:a);b=part.fetch(:b)
         edge=group.entities.add_line(
           Geom::Point3d.new(a[0].mm,a[1].mm,a[2].mm),
           Geom::Point3d.new(b[0].mm,b[1].mm,b[2].mm))
         assert!(edge && edge.valid?,'SketchUp rejected a batch graph Edge')
+        annotate_native_output_edge!(edge,part.fetch(:stroke),plan,ids_by_stroke)
       end
+      persist_native_output_map!(group,ids_by_stroke,plan)
       evidence=verify_batch_group!(group,plan)
       dict='LinesToArcs3 VectorImport'
       group.set_attribute(dict,'native_topology_batch_readback_json',JSON.generate(evidence))
@@ -440,13 +493,16 @@ module LinesToArcs3
       group=root_entities.add_group
       group.name="原生共享顶点 · #{plan[:issue_id]}"
       entities=group.entities
+      ids_by_stroke=Hash.new { |hash,key| hash[key]=[] }
       plan.fetch(:edges).each do |part|
         a=part.fetch(:a);b=part.fetch(:b)
         p=Geom::Point3d.new(a[0].mm,a[1].mm,a[2].mm)
         q=Geom::Point3d.new(b[0].mm,b[1].mm,b[2].mm)
         edge=entities.add_line(p,q)
         assert!(edge && edge.valid?,'SketchUp rejected a planned split edge')
+        annotate_native_output_edge!(edge,part.fetch(:stroke),plan,ids_by_stroke)
       end
+      persist_native_output_map!(group,ids_by_stroke,plan)
       evidence=verify_group!(group,plan) # fail before committing parent transaction
       dict='LinesToArcs3 VectorImport'
       group.set_attribute(dict,'native_topology_readback_json',JSON.generate(evidence))

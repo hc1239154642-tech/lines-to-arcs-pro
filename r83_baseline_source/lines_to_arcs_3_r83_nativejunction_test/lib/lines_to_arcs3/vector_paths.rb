@@ -401,9 +401,17 @@ module LinesToArcs3
           fit={accepted:false,reason:fit[:reason] || :noncircular_bezier}
         end
         analytic_source=[:dxf_analytic_circle_exact,:dxf_analytic_composite_exact].include?(fit[:algorithm])
+        source_handles=(Array(fit[:source_entity_handles])+[stroke['source_handle']]+
+          Array(stroke['segments']).map { |segment| segment['source_entity_handle'] })
+          .compact.map(&:to_s).reject(&:empty?).uniq
+        source_types=(Array(fit[:source_entity_types])+[stroke['source_entity_type']]+
+          Array(stroke['segments']).map { |segment| segment['source_entity_type'] })
+          .compact.map(&:to_s).reject(&:empty?).uniq
+        source_segment_indices=Array(stroke['segments']).filter_map { |segment| segment['source_entity_segment_index'] }
         {points:points,closed:closed,source_path:stroke['source_path'],
          source_handle:stroke['source_handle'],source_entity_type:stroke['source_entity_type'],
-         source_entity_handles:fit[:source_entity_handles] || [],
+         source_entity_handles:source_handles,source_entity_types:source_types,
+         source_entity_segment_indices:source_segment_indices,
          subpath:stroke['subpath'],fit:fit,
          vector_flatness_bound_mm:analytic_source ? 0.0 : stats[:max_bound_mm],
          preview_sampling_bound_mm:stats[:max_bound_mm],
