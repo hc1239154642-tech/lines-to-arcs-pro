@@ -167,15 +167,47 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_raises(ArgumentError) { TopologyReviewSession.verify!(session,records) }
   end
 
-  def test_nonplanar_records_are_explicitly_not_applicable_not_pass
-    records=[
-      {points:[[0.0,0.0,0.0],[10.0,0.0,1.0]]},
-      {points:[[0.0,1.0,0.0],[10.0,1.0,0.0]]}
+  def spatial_crossing_records
+    [
+      {points:[[0.0,0.0,0.0],[10.0,10.0,10.0]],source_path:1,fit:{accepted:false}},
+      {points:[[0.0,10.0,10.0],[10.0,0.0,0.0]],source_path:2,fit:{accepted:false}}
     ]
+  end
+
+  def test_nonplanar_records_use_3d_review_and_never_offer_native_weld
+    records=spatial_crossing_records
     session=TopologyReviewSession.capture(records,source: :group_recovery)
-    assert_equal :not_applicable_3d,session[:status]
-    refute session[:complete]
-    assert_match(/horizontal planar/,session[:detail])
+    assert_equal :reviewed_3d,session[:status]
+    assert session[:complete]
+    assert_equal 'world_mm_3d',session[:coordinate_space]
+    assert_equal false,session[:native_connection_supported]
+    assert_equal 1,session[:issues].length
+    assert_equal 'spatial_crossing',session[:issues].first[:type]
+    assert_equal false,session[:group_geometry_welded]
+    assert_raises(ArgumentError) do
+      TopologyReviewSession.approve(session,[session[:issues].first[:issue_id]])
+    end
+  end
+
+  def test_legacy_mutable_session_routes_3d_analysis_and_refuses_planar_snap
+    records=spatial_crossing_records
+    session=TopologyReviewSession.new(records)
+    assert_equal :reviewed_3d,session.issues[:status]
+    assert_raises(ArgumentError) do
+      session.snap!(from_stroke:0,from_side:'start',to_stroke:1,to_side:'start')
+    end
+    assert_empty session.edits
+  end
+
+  def test_spatial_issues_require_keep_separate_and_reject_connect
+    records=spatial_crossing_records
+    review=TopologyReviewSession.capture(records,source: :vector_import)
+    analysis=TopologyReviewSession.analysis(records)
+    decisions=JunctionDecisions.new(analysis,stable_issues:review[:issues])
+    assert_raises(ArgumentError) { decisions.choose!(1,:connect) }
+    decision=decisions.choose!(1,:keep_separate)
+    assert_equal review[:issues].first[:issue_id],decision[:issue_id]
+    assert_equal :keep_separate,decisions.validate!(allow_native_connections:true).first[:choice]
   end
 
   def test_explicit_decision_is_audited_and_unknown_issue_is_rejected
