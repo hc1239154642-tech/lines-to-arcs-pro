@@ -23,10 +23,10 @@
 
 ## 制品身份与大小
 
-- RBZ 文件大小：218,251 bytes（约 213.1 KiB）。
-- SHA-256：`12ad1e3a767e7480a28e7172de2baccca99aef49dbd7f9500cb51eefd29154c1`。
-- 安装包源码树：`d4c496533c7898ed00e8fbb46a6d301ea057fbee`。
-- 制品提交：`9548d71660da34c4f644632efd6f3ff26caa7f50`；该提交在源码提交之后增加构建制品和元数据，不改变 RBZ 内记录的源码提交身份。
+- RBZ 文件大小：以当前 Manifest 的 `package_bytes` 为准。
+- SHA-256：以同名 `.sha256` 文件及 Manifest 的 `package_sha256` 为准。
+- 构建提交和构建树：以 Manifest 与 RBZ 内 `BUILD-IDENTITY.json` 为准。
+- CI 每次重新构建后，制品身份可能更新；不要沿用历史聊天中的旧哈希。
 - 以 SHA-256 和包内 `BUILD-IDENTITY.json` 识别制品，不以文件名或文件大小单独判断。
 
 ## 已核验的制品项目
