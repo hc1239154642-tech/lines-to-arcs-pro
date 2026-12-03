@@ -13,6 +13,9 @@ module LinesToArcs3
     MIN_EDGE_MM = PrecisionStandard::NATIVE_MIN_EDGE_MM # Reject geometry shorter than a conservative SketchUp edge floor.
     POINT_EPS_MM = PrecisionStandard::NATIVE_MATCH_MM
     MAX_COMPONENT_SEGMENTS = 300
+    MAX_BATCH_STROKES = 64
+    MAX_BATCH_JUNCTIONS = 64
+    MAX_BATCH_SEGMENTS = 10_000
 
     def assert!(truth, message)
       raise ArgumentError, "R8.3 native topology refused: #{message}" unless truth
@@ -203,7 +206,216 @@ module LinesToArcs3
        source_physical_accuracy_certified:false}
     end
 
+
+    # Build one atomic graph for several explicitly approved junctions.
+    # A source stroke may participate in multiple different junctions, but
+    # multiple contacts between the same pair of strokes and coincident
+    # junctions are refused until a dedicated multi-way decision exists.
+    def prepare_batch(records, issues, other_issues: [])
+      assert!(records.is_a?(Array) && !records.empty?, 'source records are required')
+      assert!(issues.is_a?(Array) && issues.length.between?(2, MAX_BATCH_JUNCTIONS),
+              'batch requires 2..64 explicitly approved junctions')
+      ids=issues.map { |issue| issue.fetch(:id).to_s }
+      assert!(ids.none?(&:empty?) && ids.uniq.length==ids.length,
+              'junction IDs must be present and unique')
+
+      plans=issues.map do |issue|
+        related=Array(other_issues)+issues.reject { |candidate| candidate[:id]==issue[:id] }
+        prepare(records,issue,other_issues:related)
+      end
+      connected=plans.flat_map { |plan| plan.fetch(:connected_source_indices) }.uniq.sort
+      assert!(connected.length<=MAX_BATCH_STROKES,'connected source stroke limit exceeded')
+
+      junctions=plans.each_with_index.map do |plan,index|
+        {issue_id:plan.fetch(:issue_id),type:plan.fetch(:type),
+         point:plan.fetch(:junction_mm),expected_degree:plan.fetch(:expected_degree),
+         source_indices:plan.fetch(:connected_source_indices)}
+      end
+      junctions.combination(2) do |a,b|
+        assert!(dist(a[:point],b[:point])>POINT_EPS_MM,
+                'distinct approved junctions coincide; review them as one multi-way junction')
+      end
+
+      replacements=Hash.new { |h,k| h[k]={} }
+      splits=Hash.new { |h,k| h[k]=Hash.new { |hh,kk| hh[kk]=[] } }
+      plans.each_with_index do |plan,index|
+        issue=issues[index]
+        a_id=Integer(issue.fetch(:stroke_a))
+        b_id=Integer(issue.fetch(:stroke_b))
+        point=plan.fetch(:junction_mm)
+        type=issue.fetch(:type).to_sym
+        if type==:aligned_endpoints_not_welded
+          a=records.fetch(a_id).fetch(:points)
+          b=records.fetch(b_id).fetch(:points)
+          candidates=[]
+          [[0,0],[0,b.length-1],[a.length-1,0],[a.length-1,b.length-1]].each do |ia,ib|
+            candidates << [ia,ib] if dist(a[ia],b[ib])<=POINT_EPS_MM
+          end
+          assert!(candidates.length==1,'aligned endpoint is no longer unique')
+          ia,ib=candidates.first
+          [[a_id,ia],[b_id,ib]].each do |stroke,vertex|
+            assert!(!replacements[stroke].key?(vertex),
+                    'multiple approved junctions target the same source vertex')
+            replacements[stroke][vertex]=point
+          end
+          next
+        end
+
+        a_points=records.fetch(a_id).fetch(:points).map { |p| TopologyReview.finite_point!(p) }
+        b_points=records.fetch(b_id).fetch(:points).map { |p| TopologyReview.finite_point!(p) }
+        a_segment=Integer(issue.fetch(:segment_a))
+        b_segment=Integer(issue.fetch(:segment_b))
+        _intersection,a_t,b_t,_error=intersection(
+          a_points.fetch(a_segment),a_points.fetch(a_segment+1),
+          b_points.fetch(b_segment),b_points.fetch(b_segment+1))
+        [[a_id,a_segment,a_t],[b_id,b_segment,b_t]].each do |stroke,segment,param|
+          if param<=1.0e-10
+            vertex=segment
+            assert!(!replacements[stroke].key?(vertex),
+                    'multiple approved junctions target the same source vertex')
+            replacements[stroke][vertex]=point
+          elsif param>=1.0-1.0e-10
+            vertex=segment+1
+            assert!(!replacements[stroke].key?(vertex),
+                    'multiple approved junctions target the same source vertex')
+            replacements[stroke][vertex]=point
+          else
+            list=splits[stroke][segment]
+            assert!(list.none? { |entry| (entry[:parameter]-param).abs<=1.0e-10 },
+                    'multiple approved junctions split the same source location')
+            list << {parameter:param,point:point,issue_id:plan[:issue_id]}
+          end
+        end
+      end
+
+      edge_parts=[]
+      connected.each do |stroke|
+        source=records.fetch(stroke).fetch(:points).map { |p| TopologyReview.finite_point!(p) }
+        assert!(source.length.between?(2,MAX_COMPONENT_SEGMENTS+1),
+                'source stroke exceeds connected component segment ceiling')
+        path=[replacements[stroke].fetch(0,source.first)]
+        (0...(source.length-1)).each do |segment|
+          interior=splits[stroke][segment].sort_by { |entry| entry[:parameter] }
+          interior.each do |entry|
+            point=entry[:point]
+            assert!(dist(path.last,point)>=MIN_EDGE_MM,
+                    'junction split creates a sub-minimum edge')
+            path << point
+          end
+          endpoint=replacements[stroke].fetch(segment+1,source[segment+1])
+          assert!(dist(path.last,endpoint)>=MIN_EDGE_MM,
+                  'junction replacement creates a sub-minimum edge')
+          path << endpoint
+        end
+        path.each_cons(2) do |a,b|
+          edge_parts << {stroke:stroke,a:a.dup,b:b.dup}
+          assert!(edge_parts.length<=MAX_BATCH_SEGMENTS,'batch edge ceiling exceeded')
+        end
+      end
+
+      junctions.each do |junction|
+        degree=edge_parts.sum do |edge|
+          [edge[:a],edge[:b]].count { |point| dist(point,junction[:point])<=POINT_EPS_MM }
+        end
+        assert!(degree==junction[:expected_degree],
+                "batch junction #{junction[:issue_id]} expected degree #{junction[:expected_degree]}, got #{degree}")
+        junction[:planned_degree]=degree
+      end
+
+      {
+        schema:'lta-r83-native-topology-batch-v1',
+        issue_ids:ids,
+        type: :approved_junction_graph,
+        connected_source_indices:connected,
+        junctions:junctions,
+        edges:edge_parts,
+        expected_edge_count:edge_parts.length,
+        maximum_numeric_shift_mm:plans.map { |plan| plan[:maximum_numeric_shift_mm] }.max || 0.0,
+        native_host_verified:false,
+        physical_source_accuracy_certified:false
+      }
+    end
+
+    def verify_batch_group!(group,plan)
+      edges=group.entities.grep(Sketchup::Edge)
+      assert!(edges.length==plan[:expected_edge_count],
+              'SketchUp merged, split or removed an unexpected batch edge count')
+      assert!(edges.all?(&:valid?),'invalid Edge found after batch reconstruction')
+      assert!(group.entities.grep(Sketchup::Face).empty?,'unexpected Face created by batch reconstruction')
+
+      planned_vertices={}
+      actual_vertices={}
+      plan.fetch(:junctions).each do |junction|
+        point=junction.fetch(:point)
+        matches=edges.flat_map { |edge| [edge.start,edge.end] }.select do |vertex|
+          dist(mm_coords(vertex.position),point)<=POINT_EPS_MM
+        end
+        unique=matches.uniq
+        assert!(unique.length==1,"junction #{junction[:issue_id]} does not have exactly one native Vertex")
+        assert!(matches.length==junction[:expected_degree],
+                "junction #{junction[:issue_id]} native endpoint degree mismatch")
+        vertex=unique.first
+        assert!(vertex.edges.grep(Sketchup::Edge).length==junction[:expected_degree],
+                "junction #{junction[:issue_id]} Vertex#edges degree mismatch")
+        assert!(!planned_vertices.key?(vertex) || planned_vertices[vertex]==junction[:issue_id],
+                'two distinct planned junctions were welded together')
+        assert!(!actual_vertices.key?(junction[:issue_id]) || actual_vertices[junction[:issue_id]]==vertex,
+                'one planned junction was split into multiple native vertices')
+        planned_vertices[vertex]=junction[:issue_id]
+        actual_vertices[junction[:issue_id]]=vertex
+      end
+
+      unmatched=edges.dup
+      max_readback=0.0
+      plan.fetch(:edges).each do |part|
+        a,b=part.values_at(:a,:b)
+        candidates=unmatched.filter_map do |edge|
+          x,y=edge.start,edge.end
+          dx,dy=mm_coords(x.position),mm_coords(y.position)
+          if dist(a,dx)<=POINT_EPS_MM && dist(b,dy)<=POINT_EPS_MM
+            [edge,[dist(a,dx),dist(b,dy)].max]
+          elsif dist(a,dy)<=POINT_EPS_MM && dist(b,dx)<=POINT_EPS_MM
+            [edge,[dist(a,dy),dist(b,dx)].max]
+          end
+        end
+        assert!(candidates.length==1,'batch planned Edge has no unique native match')
+        edge,error=candidates.first
+        unmatched.delete(edge)
+        max_readback=[max_readback,error].max
+      end
+      assert!(unmatched.empty?,'unexpected extra Edge in batch output')
+      {schema:'lta-r83-native-topology-batch-readback-v1',
+       issue_ids:plan[:issue_ids],junction_count:plan[:junctions].length,
+       connected_source_indices:plan[:connected_source_indices].map { |i| i+1 },
+       shared_native_vertices:true,expected_edge_count:plan[:expected_edge_count],
+       maximum_edge_readback_error_mm:max_readback,
+       physical_source_accuracy_certified:false}
+    end
+
+    def write_batch!(root_entities,plan)
+      assert!(plan.is_a?(Hash) && plan[:schema]=='lta-r83-native-topology-batch-v1',
+              'batch graph plan required')
+      group=root_entities.add_group
+      group.name="原生共享顶点 · #{plan[:junctions].length} 个连接点"
+      plan.fetch(:edges).each do |part|
+        a=part.fetch(:a);b=part.fetch(:b)
+        edge=group.entities.add_line(
+          Geom::Point3d.new(a[0].mm,a[1].mm,a[2].mm),
+          Geom::Point3d.new(b[0].mm,b[1].mm,b[2].mm))
+        assert!(edge && edge.valid?,'SketchUp rejected a batch graph Edge')
+      end
+      evidence=verify_batch_group!(group,plan)
+      dict='LinesToArcs3 VectorImport'
+      group.set_attribute(dict,'native_topology_batch_readback_json',JSON.generate(evidence))
+      group.set_attribute(dict,'topology_connection_certified',true)
+      group.set_attribute(dict,'physical_total_error_certified',false)
+      [group,evidence]
+    end
+
     def write!(root_entities,plan)
+      if plan.is_a?(Hash) && plan[:schema]=='lta-r83-native-topology-batch-v1'
+        return write_batch!(root_entities,plan)
+      end
       raise ArgumentError,'R8.3 plan required' unless plan.is_a?(Hash)
       group=root_entities.add_group
       group.name="原生共享顶点 · #{plan[:issue_id]}"

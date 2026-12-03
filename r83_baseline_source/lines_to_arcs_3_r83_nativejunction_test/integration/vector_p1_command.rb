@@ -288,7 +288,7 @@ module LinesToArcs3
         "已忽略的 DXF 非曲线对象： #{@data['ignored_non_curve_entities'] || {}}. " \
         "连接检查：#{Chinese.counts(@topology[:counts])}。 " \
         "已人工审核 #{@data['junction_reviewed_count'] || 0} 个问题。 " \
-        "原生连接目前支持同一平面的单个线性接点，提交前会回读顶点。\n" \
+        "已审核连接点按同一平面直线拓扑构建；多个连接点须通过全局图检查，歧义点保持分离。\n" \
         "手动对齐 #{@review.edits.size} 处，提交时会重新核算误差预算。\n" \
         "图纸实物精度尚未验证。\n" \
         "确认创建独立的导入群组？"
@@ -358,10 +358,20 @@ module LinesToArcs3
           item.merge(stroke_a:indices[item[:stroke_a]],
                      stroke_b:indices[item[:stroke_b]])
         end
-        selected_request=request.merge(stroke_a:assert_pair[0],stroke_b:assert_pair[1])
-        @data['native_weld_plan']=R83NativeTopology.prepare(
-          @records,selected_request,other_issues:selected_issues)
-        @data['native_requested_junction_id']=request[:id]
+        selected_requests=requests.map do |item|
+          pair=[indices[item[:stroke_a]],indices[item[:stroke_b]]]
+          raise 'R8.3 connect selection references excluded stroke' if pair.any?(&:nil?)
+          item.merge(stroke_a:pair[0],stroke_b:pair[1])
+        end
+        if selected_requests.length==1
+          @data['native_weld_plan']=R83NativeTopology.prepare(
+            @records,selected_requests.first,other_issues:selected_issues)
+          @data['native_requested_junction_id']=selected_requests.first[:id]
+        else
+          @data['native_weld_plan']=R83NativeTopology.prepare_batch(
+            @records,selected_requests,other_issues:selected_issues)
+          @data['native_requested_junction_ids_json']=JSON.generate(selected_requests.map { |item| item[:id] })
+        end
       else
         @data.delete('native_weld_plan')
         @data.delete('native_requested_junction_id')

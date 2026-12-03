@@ -183,6 +183,49 @@ class R83RegressionsTest < Minitest::Test
     assert_equal :aligned_endpoints_not_welded, result[:issues].first[:type]
   end
 
+  def test_multiple_approved_junctions_on_one_source_stroke_build_one_graph
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
+               record([[5.0, -10.0, 0.0], [5.0, 10.0, 0.0]])]
+    issues = [
+      { id: 'J1001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J1002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    plan = LinesToArcs3::R83NativeTopology.prepare_batch(records, issues)
+    assert_equal 'lta-r83-native-topology-batch-v1', plan[:schema]
+    assert_equal [0, 1, 2], plan[:connected_source_indices]
+    assert_equal 2, plan[:junctions].length
+    assert_equal [4, 4], plan[:junctions].map { |junction| junction[:expected_degree] }
+    assert_equal 7, plan[:expected_edge_count]
+    assert_equal 3, plan[:edges].count { |edge| edge[:stroke] == 0 }
+  end
+
+  def test_batch_graph_refuses_coincident_independent_junctions
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[0.0, -10.0, 0.0], [0.0, 10.0, 0.0]]),
+               record([[0.0, -20.0, 0.0], [0.0, 20.0, 0.0]])]
+    issues = [
+      { id: 'J2001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J2002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    error = assert_raises(ArgumentError) do
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues)
+    end
+    assert_match(/coincide/, error.message)
+  end
+
+  def test_batch_graph_refuses_two_contacts_between_same_stroke_pair
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]])]
+    issues = [
+      { id: 'J3001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J3002', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 }
+    ]
+    assert_raises(ArgumentError) do
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues)
+    end
+  end
+
   def test_native_vertex_plan_refuses_total_source_error_over_budget
     records = crossing_records
     records[0][:vector_flatness_bound_mm] = 0.08
