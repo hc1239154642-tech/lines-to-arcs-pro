@@ -18,8 +18,9 @@ module LinesToArcs3
       @model, @candidates, @skipped, @tolerance_mm = model, candidates, skipped, tolerance_mm
       @finished = false
       @active_path = (model.active_path || []).dup
-      @selected_edges = (initial_selection || candidates.flat_map { |c| c[:source_edges] }).uniq
-      @selected_edge_ids = @selected_edges.map { |e| GeometryIntegrity.identity(e) }.sort
+      @selection_entities = (initial_selection || candidates.flat_map { |c| c[:source_edges] }).uniq
+      @group_recovery = @selection_entities.any? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
+      @selected_edge_ids = @selection_entities.map { |entity| GeometryIntegrity.identity(entity) }.sort
       grouped = candidates.group_by { |c| c[:entities] }
       @integrity_snapshots = grouped.to_h do |entities, records|
         source = records.flat_map { |r| r[:source_edges] }.uniq
@@ -33,7 +34,11 @@ module LinesToArcs3
     end
 
     def mode_label
-      @tolerance_mm > PrecisionStandard::LIMIT_MM ? '近似转换（超出 0.10 mm 标准上限）' : '标准转换'
+      if @group_recovery
+        @tolerance_mm > PrecisionStandard::LIMIT_MM ? '已导入群组近似恢复' : '已导入群组曲线恢复'
+      else
+        @tolerance_mm > PrecisionStandard::LIMIT_MM ? '近似转换（超出 0.10 mm 标准上限）' : '标准转换'
+      end
     end
 
     def activate
@@ -138,10 +143,11 @@ module LinesToArcs3
       projection_note << "#{tilt_count} 个倾斜圆使用空间半径" if tilt_count > 0
       projection_note << "#{ellipse_count} 个疑似投影椭圆的闭环，原始空间半径未知" if ellipse_count > 0
       skipped = @skipped.group_by { |c| c[:reason] }.map { |reason, records| "#{Chinese.label(reason)}：#{records.length}" }.join(', ')
+      scope_note = @group_recovery ? '仅修改选定群组或已确认唯一的组件定义；可使用撤销恢复。' : '仅修改当前编辑环境，可使用撤销恢复。'
       answer = UI.messagebox("#{mode_label}：转换 #{@candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
         "几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
-        "仅修改当前编辑环境，可使用撤销恢复。", MB_YESNO)
+        "#{scope_note}", MB_YESNO)
       return cancel unless answer == IDYES
       # Check again after modal confirmation; the model/edit path might change
       # through another extension before the operation begins.
@@ -157,7 +163,11 @@ module LinesToArcs3
       begin
         created = SketchUpBuilder.replace_batch_transactionally(@model, @candidates, tolerance_mm: @tolerance_mm, expected_integrity: @integrity_snapshots)
         @model.selection.clear
-        @model.selection.add(created.select(&:valid?))
+        if @group_recovery
+          @model.selection.add(@selection_entities.select(&:valid?))
+        else
+          @model.selection.add(created.select(&:valid?))
+        end
         UI.messagebox("#{mode_label}完成：转换 #{@candidates.length} 条边链，生成 #{created.length} 条边，跳过 #{@skipped.length} 条边链。")
       rescue StandardError => e
         UI.messagebox("转换中止，已回滚。 #{Chinese.error(e)}")
@@ -266,79 +276,106 @@ module LinesToArcs3
     end
 
     def preview_selection(tolerance_mm: PrecisionStandard::LIMIT_MM)
-      model = Sketchup.active_model
+      model=Sketchup.active_model
       unless model && model.valid?
         UI.messagebox('当前没有可用的 SketchUp 模型。')
         return
       end
-      selected = model.selection.to_a
-      # For beta builds nested instances must be explicitly opened for editing.
-      # This prevents changing a component definition via an arbitrary path.
-      unless selected.all? { |e| e.is_a?(Sketchup::Edge) }
-        UI.messagebox('请进入对应群组或组件的编辑环境，并且只选择边。')
-        return
-      end
+      selected=model.selection.to_a
       if selected.empty?
         UI.messagebox('请先选择一条或多条连通的边链。')
         return
       end
-      collected = SketchUpCollector.collect_selection(selected, model: model)
-      engine = HybridEngine.new(tolerance_mm: tolerance_mm, plane_tolerance_mm: tolerance_mm)
-      accepted = []
-      skipped = []
-      retryable_fit = false
+      unless selected.all? { |entity| entity.is_a?(Sketchup::Edge) }
+        UI.messagebox('普通边链转换请只选择 Edge；已导入群组请使用「恢复已导入群组曲线」。')
+        return
+      end
+      collected=SketchUpCollector.collect_selection(selected,model:model)
+      preview_collected(model,selected,collected,tolerance_mm)
+    rescue StandardError => e
+      UI.messagebox("预览失败。 #{Chinese.error(e)}")
+    end
+
+    # Read-only collection and preflight for a selected Group/ComponentInstance.
+    # The source container is never exploded; nested transforms are retained.
+    # Shared component definitions remain protected by the Builder gate.
+    def preview_imported_groups(tolerance_mm: PrecisionStandard::LIMIT_MM)
+      model=Sketchup.active_model
+      unless model && model.valid?
+        UI.messagebox('当前没有可用的 SketchUp 模型。')
+        return
+      end
+      selected=model.selection.to_a
+      if selected.empty? || !selected.all? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
+        UI.messagebox('请只选择一个或多个已导入的群组/组件，再执行曲线恢复。')
+        return
+      end
+      collected=SketchUpCollector.collect_selection(selected,model:model)
+      preview_collected(model,selected,collected,tolerance_mm)
+    rescue StandardError => e
+      UI.messagebox("群组曲线恢复预览失败。 #{Chinese.error(e)}")
+    end
+
+    def preview_collected(model,selection_entities,collected,tolerance_mm)
+      engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm)
+      accepted=[]
+      skipped=[]
+      retryable_fit=false
       collected.each do |entry|
         unless entry[:accepted]
           skipped << entry
           next
         end
-        unless entry[:entities] == model.active_entities
-          skipped << entry.merge(reason: :different_edit_context)
+        begin
+          # Refuse shared/live/procedural component definitions before preview.
+          SketchUpBuilder.assert_mutation_context_safe!(entry[:entities])
+        rescue StandardError => e
+          skipped << entry.merge(reason: :mutation_context_protected,detail:e.message)
           next
         end
-        fit = engine.fit(entry[:points])
-        if fit[:accepted] && entry[:source_edges].length == 1 && fit[:model_type] == :line
+        fit=engine.fit(entry[:points])
+        if fit[:accepted] && entry[:source_edges].length==1 && fit[:model_type]==:line
           skipped << entry.merge(reason: :already_single_edge)
         elsif fit[:accepted]
           begin
-            SketchUpBuilder.preflight_total_budget!(fit, tolerance_mm: tolerance_mm)
+            SketchUpBuilder.preflight_total_budget!(fit,tolerance_mm:tolerance_mm)
           rescue StandardError => e
-            retryable_fit = true
-            skipped << entry.merge(reason: :total_error_budget_exceeded, detail: e.message)
+            retryable_fit=true
+            skipped << entry.merge(reason: :total_error_budget_exceeded,detail:e.message)
             next
           end
-          vertices = entry[:source_edges].flat_map { |e| [e.start, e.end] }.uniq
-          accepted << entry.merge(fit: fit, source_vertices: vertices,
-                                  source_vertex_positions: vertices.map { |v| Geom::Point3d.new(v.position) })
+          vertices=entry[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
+          accepted << entry.merge(fit:fit,source_vertices:vertices,
+            source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
         else
-          retryable_fit ||= fit[:reason] == :no_model_within_tolerance
-          skipped << entry.merge(reason: fit[:reason], diagnostic_index: fit[:index],
-                                 diagnostic_value_mm: fit[:deviation_mm], diagnostic_detail: fit[:detail],
-                                 projection_diagnostic: fit[:projection_diagnostic])
+          retryable_fit ||= fit[:reason]==:no_model_within_tolerance
+          skipped << entry.merge(reason:fit[:reason],diagnostic_index:fit[:index],
+            diagnostic_value_mm:fit[:deviation_mm],diagnostic_detail:fit[:detail],
+            projection_diagnostic:fit[:projection_diagnostic])
         end
       end
       if accepted.empty?
-        histogram = skipped.group_by { |entry| entry[:reason] }
-                           .map { |reason, entries| "#{Chinese.label(reason)}：#{entries.length} 条" }.join("\n")
-        if retryable_fit && tolerance_mm == PrecisionStandard::LIMIT_MM
-          answer = UI.messagebox("没有曲线通过 0.10 mm 的几何误差检查。\n#{histogram}\n\n" \
-                                 "要输入更大的误差上限并重新预览近似转换吗？原始边会保留到你确认转换。", MB_YESNO)
-          return unless answer == IDYES
-          values = UI.inputbox(['近似转换的几何误差上限（mm，须大于 0.10）'], [0.20], '近似转换 · 重新预览')
+        histogram=skipped.group_by { |entry| entry[:reason] }
+          .map { |reason,entries| "#{Chinese.label(reason)}：#{entries.length} 条" }.join("\n")
+        if retryable_fit && tolerance_mm==PrecisionStandard::LIMIT_MM
+          answer=UI.messagebox("没有曲线通过 0.10 mm 的几何误差检查。\n#{histogram}\n\n" \
+            "要输入更大的误差上限并重新预览近似恢复吗？原始几何会保留到你确认转换。",MB_YESNO)
+          return unless answer==IDYES
+          values=UI.inputbox(['近似恢复的几何误差上限（mm，须大于 0.10）'],[0.20],'近似恢复 · 重新预览')
           return unless values
-          relaxed = Float(values.first, exception: false)
-          unless relaxed && relaxed.finite? && relaxed > PrecisionStandard::LIMIT_MM
+          relaxed=Float(values.first,exception:false)
+          unless relaxed && relaxed.finite? && relaxed>PrecisionStandard::LIMIT_MM
             UI.messagebox('请输入大于 0.10 mm 的有限数值。')
             return
           end
-          return preview_selection(tolerance_mm: relaxed)
+          return preview_imported_groups(tolerance_mm:relaxed) if
+            selection_entities.all? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
+          return preview_selection(tolerance_mm:relaxed)
         end
         UI.messagebox("当前没有可转换的边链（几何误差上限 #{tolerance_mm} mm）。\n#{histogram}\n原始几何已保留。")
         return
       end
-      model.select_tool(PreviewTool.new(model, accepted, skipped, tolerance_mm, initial_selection: selected))
-    rescue StandardError => e
-      UI.messagebox("预览失败。 #{Chinese.error(e)}")
+      model.select_tool(PreviewTool.new(model,accepted,skipped,tolerance_mm,initial_selection:selection_entities))
     end
   end
 end
