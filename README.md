@@ -14,7 +14,14 @@
 - **Group / Component 恢复：** 处理实例路径与变换，保护共享 ComponentDefinition，保留来源追溯信息。
 - **精度与安全：** 以 0.10 mm 为最大误差门禁；不确定或不支持的几何应拒绝处理。恢复操作采用事务保护，并要求验证 Undo / Redo、回滚和保存重开。
 
-> 上述为项目功能范围与当前 R3 集成内容说明。未完成宿主实测的功能不视为已通过生产验收；具体门禁见 [R3 实机验收清单](docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md)。
+> 上述为项目功能范围与当前 R3 集成内容说明。未完成宿主实测的功能不视为已通过生产验收。首次使用请阅读[中文使用说明](docs/USER_GUIDE_ZH.md)，实机门禁见[原始验收清单](docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md)及[R3 当前构建补充说明](docs/R3_CURRENT_HOST_TEST_SUPPLEMENT_ZH.md)。
+
+## 文档入口
+
+- [中文使用说明](docs/USER_GUIDE_ZH.md)
+- [R3 源码与交付物索引](docs/R3_SOURCE_AND_DELIVERY_INDEX_ZH.md)
+- [R3 测试版发布说明](docs/RELEASE_NOTES_R3_TEST_ZH.md)
+- [R3 当前构建实机验收补充说明](docs/R3_CURRENT_HOST_TEST_SUPPLEMENT_ZH.md)
 
 ## 当前安装包
 
