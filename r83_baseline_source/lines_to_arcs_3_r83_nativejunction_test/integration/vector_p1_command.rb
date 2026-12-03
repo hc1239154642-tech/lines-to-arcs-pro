@@ -238,7 +238,7 @@ module LinesToArcs3
         end
       when 84,116 # T: inspect categorized and per-issue decisions
         details=@junctions.all.first(24).map do |i|
-          "#{i[:id]} #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}：#{Chinese.label(i[:choice])}"
+          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}：#{Chinese.label(i[:choice])}"
         end
         UI.messagebox("连接审核，共 #{@junctions.count} 个问题：#{Chinese.counts(@topology[:counts])}。\n" \
                       "#{details.join("\n")}\n" \
@@ -297,6 +297,7 @@ module LinesToArcs3
         "按筛选条件跳过 #{@data['excluded_by_filter_count'] || 0} 条源路径。 " \
         "已忽略的 DXF 非曲线对象： #{@data['ignored_non_curve_entities'] || {}}. " \
         "连接检查：#{Chinese.counts(@topology[:counts])}。 " \
+        "#{TopologyReviewSession.summary(@topology_session)}\n" \
         "已人工审核 #{@data['junction_reviewed_count'] || 0} 个问题。 " \
         "已审核连接点按同一平面直线拓扑构建；多个连接点须通过全局图检查，歧义点保持分离。\n" \
         "手动对齐 #{@review.edits.size} 处，提交时会重新核算误差预算。\n" \
