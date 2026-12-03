@@ -356,6 +356,26 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_empty session.edits
   end
 
+  def test_spatial_endpoint_to_segment_gap_requires_keep_separate_and_never_connect
+    records=[
+      {points:[[5.0,0.05,0.0],[5.0,-5.0,0.0]]},
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[10.0,0.0,1.0]]}
+    ]
+    review=TopologyReviewSession.capture(records,source: :vector_import)
+    assert_equal :reviewed_3d,review[:status]
+    assert_equal 1,review[:issues].length,review[:issues].inspect
+    assert_equal 'spatial_endpoint_to_segment_gap',review[:issues].first[:type]
+    analysis=TopologyReviewSession.analysis(records)
+    decisions=JunctionDecisions.new(analysis,stable_issues:review[:issues])
+    assert_raises(ArgumentError) { decisions.validate!(allow_native_connections:true) }
+    assert_raises(ArgumentError) { decisions.choose!(1,:connect) }
+    decision=decisions.choose!(1,:keep_separate)
+    assert_equal :keep_separate,decision[:choice]
+    assert_equal :keep_separate,decisions.validate!(allow_native_connections:true).first[:choice]
+    replayed=TopologyReviewSession.apply_decisions(review,decisions.snapshot)
+    assert_equal 'keep_separate',replayed[:decisions].first[:decision]
+  end
+
   def test_spatial_issues_require_keep_separate_and_reject_connect
     records=spatial_crossing_records
     review=TopologyReviewSession.capture(records,source: :vector_import)

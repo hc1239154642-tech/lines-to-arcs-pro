@@ -10,6 +10,7 @@ module LinesToArcs3
                        :collinear_overlap, :endpoint_gap, :spatial_crossing, :spatial_t_junction,
                        :spatial_vertex_t_junction, :spatial_vertex_crossing,
                        :spatial_aligned_endpoints_not_welded, :spatial_endpoint_gap,
+                       :spatial_endpoint_to_segment_gap,
                        :spatial_collinear_overlap, :spatial_self_intersection].freeze
     attr_reader :revision
 

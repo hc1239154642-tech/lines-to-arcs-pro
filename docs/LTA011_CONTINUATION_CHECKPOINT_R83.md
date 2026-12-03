@@ -239,3 +239,11 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - Group/Component Recovery 与 Vector P1 现在共用 `TopologyReviewSession.apply_decisions` 重放稳定 issue ID 决定；Group Recovery 仍只允许 KEEP SEPARATE，不因此开放跨笔画焊接。
 - 单 junction 与 batch graph 回归现已真实排除一个无关笔画，再用原 issue ID 重建选中集合，验证 CONNECT / KEEP SEPARATE 决定不会丢失。
 - 新增 JunctionDecisions snapshot 输入兼容测试，以及 3D CONNECT 拒绝测试。
+
+
+### R3.5｜三维端点—线段间隙审核门禁补齐（源码补丁待回归）
+- 发现 `spatial_endpoint_to_segment_gap` 已由 3D 分析器生成并有中文标签，但遗漏在 `JunctionDecisions::REVIEW_REQUIRED`，可能绕过矢量导入的逐项人工审核。
+- 将该类型加入强制审核集合；保持不在 CONNECTABLE 中，只允许 KEEP SEPARATE。
+- 新增完整回归：三维端点到线段内部近接、未审核阻断、CONNECT 拒绝、KEEP SEPARATE 通过及共享审核会话回放。
+- RBZ 构建器新增源码交叉门禁：自动提取 3D 分析器全部 spatial issue types，逐项核对 REVIEW_REQUIRED，并确认没有任何 3D 类型进入 CONNECTABLE。
+- 完整 Ruby/Python Runner 与 SketchUp 2026 实机仍待实际执行；当前不得核销为 PASS。

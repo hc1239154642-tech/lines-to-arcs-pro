@@ -46,6 +46,24 @@ missing_topology = sorted(topology_issue_types - labels)
 if missing_topology:
     raise SystemExit("Missing Chinese topology issue labels: " + ", ".join(missing_topology))
 
+# Every 3D topology issue must force an explicit human decision, and no 3D
+# spatial issue may enter the native CONNECT allow-list.
+topology_3d_source = (EXT / "lib" / "lines_to_arcs3" / "topology_review_3d.rb").read_text(encoding="utf-8")
+junction_source = (EXT / "lib" / "lines_to_arcs3" / "junction_decisions.rb").read_text(encoding="utf-8")
+if "REVIEW_REQUIRED = [" not in junction_source or "CONNECTABLE = [" not in junction_source:
+    raise SystemExit("JunctionDecisions review/connect allow-lists are missing or malformed")
+review_block = junction_source.split("REVIEW_REQUIRED = [", 1)[1].split("].freeze", 1)[0]
+connect_block = junction_source.split("CONNECTABLE = [", 1)[1].split("].freeze", 1)[0]
+spatial_issue_types = set(re.findall(r":(spatial_[a-z0-9_]+)", topology_3d_source))
+review_required_spatial = set(re.findall(r":(spatial_[a-z0-9_]+)", review_block))
+connectable_spatial = set(re.findall(r":(spatial_[a-z0-9_]+)", connect_block))
+missing_spatial_review = sorted(spatial_issue_types - review_required_spatial)
+unsafe_spatial_connect = sorted(spatial_issue_types & connectable_spatial)
+if missing_spatial_review:
+    raise SystemExit("3D topology issues missing explicit review gate: " + ", ".join(missing_spatial_review))
+if unsafe_spatial_connect:
+    raise SystemExit("3D topology issues incorrectly marked CONNECTABLE: " + ", ".join(unsafe_spatial_connect))
+
 loader = (EXT / "loader.rb").read_text(encoding="utf-8")
 icon_names = re.findall(r"'([a-z_]+)', LinesToArcs3::", loader)
 if not icon_names: raise SystemExit("No R83 toolbar icons registered")
@@ -82,6 +100,9 @@ identity = {
     "chinese_reason_labels": len(labels), "untranslated_reason_keys": missing,
     "chinese_topology_issue_labels": len(topology_issue_types),
     "missing_topology_issue_labels": missing_topology,
+    "spatial_topology_issue_types": sorted(spatial_issue_types),
+    "missing_spatial_review_required": missing_spatial_review,
+    "spatial_connectable_issue_types": unsafe_spatial_connect,
     "host_acceptance": "REQUIRED — not certified by this build",
     "host_acceptance_checklist": CHECKLIST.name,
     "host_acceptance_checklist_sha256": checklist_sha
@@ -114,6 +135,9 @@ package_sha = sha256(RBZ.read_bytes())
     "untranslated_reason_keys": missing,
     "chinese_topology_issue_labels": len(topology_issue_types),
     "missing_topology_issue_labels": missing_topology,
+    "spatial_topology_issue_types": sorted(spatial_issue_types),
+    "missing_spatial_review_required": missing_spatial_review,
+    "spatial_connectable_issue_types": unsafe_spatial_connect,
     "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required",
     "host_acceptance_checklist": CHECKLIST.name,
     "host_acceptance_checklist_sha256": checklist_sha
