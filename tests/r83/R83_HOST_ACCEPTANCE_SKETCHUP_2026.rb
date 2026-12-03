@@ -119,6 +119,71 @@ module LTA_R83_HostAcceptance
     group.erase! if group && group.valid?
   end
 
+
+  # Real selected-Group recovery path: the Group and its transform survive,
+  # while only its source Edge chain is replaced by a native ArcCurve.
+  def test_group_recovery_transaction(model)
+    group=model.active_entities.add_group
+    transform=Geom::Transformation.translation(Geom::Vector3d.new(100.mm,20.mm,0))
+    group.transformation=transform
+    original_transform=group.transformation.to_a
+    source_edges=(0...64).map do |i|
+      a=Math::PI*0.5*i/64.0
+      b=Math::PI*0.5*(i+1)/64.0
+      group.entities.add_line(
+        Geom::Point3d.new(1000.0*Math.cos(a).mm,1000.0*Math.sin(a).mm,0),
+        Geom::Point3d.new(1000.0*Math.cos(b).mm,1000.0*Math.sin(b).mm,0))
+    end
+    source_edges.first.set_attribute('LTA R83 Acceptance','group_recovery_probe','preserve')
+    collected=LinesToArcs3::SketchUpCollector.collect_selection([group],model:model)
+    chain=collected.find { |item| item[:accepted] }
+    assert!(chain && chain[:points].length==65,'selected Group was not collected as one transformed chain')
+    fit=LinesToArcs3::HybridEngine.new(enable_helix:false,enable_spline:false).fit(chain[:points])
+    assert!(fit[:accepted] && fit[:model_type]==:arc,"selected Group arc fit failed: #{fit.inspect}")
+    vertices=chain[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
+    record=chain.merge(fit:fit,source_vertices:vertices,
+      source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) },
+      path:(model.active_path || [])+Array(chain[:path]))
+    snapshot=LinesToArcs3::GeometryIntegrity.snapshot_context(group.entities,chain[:source_edges])
+    output=LinesToArcs3::SketchUpBuilder.replace_batch_transactionally(
+      model,[record],expected_integrity:{group.entities=>snapshot})
+    assert!(group.valid?,'selected Group container was destroyed')
+    assert!(group.transformation.to_a==original_transform,'selected Group transformation changed')
+    assert!(!output.empty? && output.all? { |edge| edge.valid? && edge.curve.is_a?(Sketchup::ArcCurve) },
+            'selected Group did not receive a native ArcCurve')
+    assert!(output.first.get_attribute('LTA R83 Acceptance','group_recovery_probe')=='preserve',
+            'selected Group source attributes were not preserved')
+    assert!(LinesToArcs3::Commands.respond_to?(:preview_imported_groups),
+            'selected Group recovery command is not registered in Commands')
+    {selected_group_recovery:true,group_preserved:true,transform_preserved:true,
+     native_arc_curve:true,output_edges:output.length}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
+  # A nested Group can be owned by a Group while still living inside a shared
+  # ComponentDefinition. The full instance path must therefore be checked.
+  def test_nested_shared_component_definition_is_protected(model)
+    definition=model.definitions.add('LTA R83 Shared Definition Probe')
+    nested=definition.entities.add_group
+    nested.entities.add_line([0,0,0],[10.mm,0,0])
+    first=model.entities.add_instance(definition,Geom::Transformation.new)
+    second=model.entities.add_instance(definition,Geom::Transformation.translation([100.mm,0,0]))
+    message=nil
+    begin
+      LinesToArcs3::SketchUpBuilder.assert_mutation_context_safe!(
+        nested.entities,path:[first,nested])
+    rescue StandardError => e
+      message=e.message
+    end
+    assert!(message && message.include?('nested shared component definition'),
+            'nested shared ComponentDefinition was not protected')
+    {nested_shared_component_protected:true,used_instances:definition.count_used_instances}
+  ensure
+    first.erase! if first && first.valid?
+    second.erase! if second && second.valid?
+  end
+
   def run!
     version = Sketchup.version.to_s
     assert!(version.start_with?('26'), "expected SketchUp 2026, detected #{version}")
@@ -132,6 +197,8 @@ module LTA_R83_HostAcceptance
     before_count = entities.length
     results = {}
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
+    results[:group_recovery_transaction] = test_group_recovery_transaction(model)
+    results[:nested_shared_component_protection] = test_nested_shared_component_definition_is_protected(model)
     model.start_operation('R83 temporary host acceptance', true)
     begin
       # Real SketchUp Edge -> Collector -> world-mm arrays -> HybridEngine, 25 samples.
