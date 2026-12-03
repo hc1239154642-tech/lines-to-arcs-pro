@@ -24,6 +24,7 @@ module LTA_R83_HostAcceptance
     require File.join(root, 'lib', 'lines_to_arcs3')
     require File.join(root, 'integration', 'sketchup_collector')
     require File.join(root, 'integration', 'sketchup_builder')
+    require File.join(root, 'integration', 'vector_pdf_command')
     require File.join(root, 'lib', 'lines_to_arcs3', 'topology_review')
     require File.join(root, 'lib', 'lines_to_arcs3', 'junction_decisions')
     require File.join(root, 'lib', 'lines_to_arcs3', 'r83_native_topology')
@@ -176,6 +177,45 @@ module LTA_R83_HostAcceptance
     group.erase! if group && group.valid?
   end
 
+  # Mixed DXF LWPOLYLINE output must pass the same final native-result
+  # gate after the Builder has created both a straight Edge and an ArcCurve.
+  def test_mixed_analytic_composite_native_output(model)
+    payload={
+      'schema'=>'lta-vector-paths-v1',
+      'pdf_sha256'=>'a'*64,
+      'page_width_pt'=>20.0,'page_height_pt'=>20.0,
+      'source_format'=>'dxf',
+      'strokes'=>[{
+        'source_path'=>1,'source_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
+        'closed'=>false,'segments'=>[
+          {'type'=>'line','p'=>[[0.0,10.0],[10.0,10.0]],
+           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE'},
+          {'type'=>'circular_arc','center'=>[0.0,10.0],'rx'=>10.0,'ry'=>10.0,
+           'rotation_rad'=>0.0,'start_rad'=>0.0,'sweep_rad'=>-Math::PI/2.0,
+           'p'=>[[10.0,10.0],[0.0,0.0]],
+           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE'}
+        ]
+      }]
+    }
+    calibration=LinesToArcs3::VectorPaths.calibration(
+      payload,mode: :source_unit_mm,source_unit:'mm')
+    fit=LinesToArcs3::VectorPaths.fit_strokes(payload,calibration).first.fetch(:fit)
+    assert!(fit[:accepted] && fit[:model_type]==:composite,
+            "mixed DXF path did not retain native composite semantics: #{fit.inspect}")
+    group=model.active_entities.add_group
+    edges=LinesToArcs3::SketchUpBuilder.create(
+      group.entities,fit,tolerance_mm:0.10,transform:group.transformation)
+    validator=LinesToArcs3::VectorPDFPreviewTool.allocate
+    assert!(validator.send(:assert_native_result!,edges,fit),
+            'final vector import native-result validator rejected mixed composite')
+    arc_curves=edges.filter_map { |edge| edge.curve if edge.respond_to?(:curve) }.uniq
+      .select { |curve| curve.is_a?(Sketchup::ArcCurve) }
+    assert!(arc_curves.length==1,'mixed DXF composite did not produce exactly one native ArcCurve')
+    {mixed_analytic_composite:true,edge_count:edges.length,native_arc_curves:arc_curves.length}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
   # A nested Group can be owned by a Group while still living inside a shared
   # ComponentDefinition. The full instance path must therefore be checked.
   def test_nested_shared_component_definition_is_protected(model)
@@ -213,6 +253,7 @@ module LTA_R83_HostAcceptance
     results = {}
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
+    results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
     results[:nested_shared_component_protection] = test_nested_shared_component_definition_is_protected(model)
     model.start_operation('R83 temporary host acceptance', true)
     begin

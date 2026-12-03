@@ -164,9 +164,17 @@ module LinesToArcs3
       GeometryIntegrity.verify_preview!(@snapshot)
     end
     def confirm_warning
-      arcs=@records.count { |r| r[:fit][:accepted] && [:arc,:closed_circle].include?(r[:fit][:model_type]) }
-      lines=@records.count { |r| r[:fit][:accepted] && r[:fit][:model_type]==:line }
-      fallback=@records.size-arcs-lines
+      arcs=@records.sum do |record|
+        fit=record[:fit]
+        next 0 unless fit[:accepted]
+        fit[:model_type]==:composite ? fit[:segments].count { |part| [:arc,:closed_circle].include?(part[:model_type]) } : ([:arc,:closed_circle].include?(fit[:model_type]) ? 1 : 0)
+      end
+      lines=@records.sum do |record|
+        fit=record[:fit]
+        next 0 unless fit[:accepted]
+        fit[:model_type]==:composite ? fit[:segments].count { |part| part[:model_type]==:line } : (fit[:model_type]==:line ? 1 : 0)
+      end
+      fallback=@records.count { |record| !record[:fit][:accepted] }
       physical=@cal['physically_calibrated'] ? '参考毫米比例' : '未标定的图纸单位'
       UI.messagebox("矢量 PDF 第 #{@page} 页，共 #{@records.size} 条描边路径。\n" \
         "原生圆弧或整圆 #{arcs} 条，直线 #{lines} 条，保留源折线 #{fallback} 条。\n" \
@@ -323,6 +331,23 @@ module LinesToArcs3
         raise 'not all returned edges belong to same native ArcCurve' unless edges.all? { |e| e.respond_to?(:curve) && e.curve.equal?(curve) }
       when :line
         raise 'PDF line failed to produce exactly one Edge' unless edges.size==1 && edges.first.is_a?(Sketchup::Edge)
+      when :composite
+        raise 'composite output contains invalid Edge' if edges.empty? || !edges.all?(&:valid?)
+        segments=fit.fetch(:segments)
+        expected_arcs=segments.count { |part| [:arc,:closed_circle].include?(part[:model_type]) }
+        actual_arcs=edges.filter_map { |edge| edge.curve if edge.respond_to?(:curve) }.uniq
+          .count { |curve| curve.is_a?(Sketchup::ArcCurve) }
+        raise "composite ArcCurve count mismatch: expected #{expected_arcs}, got #{actual_arcs}" unless actual_arcs==expected_arcs
+        segments.select { |part| part[:model_type]==:line }.each do |line|
+          a=Geom::Point3d.new(*line.fetch(:start_point).map(&:mm))
+          b=Geom::Point3d.new(*line.fetch(:end_point).map(&:mm))
+          matches=edges.select do |edge|
+            x=edge.start.position;y=edge.end.position
+            (x.distance(a)<=PrecisionStandard::NATIVE_MATCH_MM.mm && y.distance(b)<=PrecisionStandard::NATIVE_MATCH_MM.mm) ||
+              (x.distance(b)<=PrecisionStandard::NATIVE_MATCH_MM.mm && y.distance(a)<=PrecisionStandard::NATIVE_MATCH_MM.mm)
+          end
+          raise 'composite native line segment is missing or ambiguous' unless matches.length==1
+        end
       else
         raise 'unexpected native curve classification'
       end
