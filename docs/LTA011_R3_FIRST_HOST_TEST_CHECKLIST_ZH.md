@@ -4,8 +4,8 @@
 
 ## 0. 测试对象与环境
 
-- 产品基线：\`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST\`
-- 内部版本：\`3.0.0-beta.12-r8-test.9\`
+- 产品基线：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
+- 内部版本：`3.0.0-beta.12-r8-test.9`
 - 目标宿主：Windows + SketchUp 2026（Ruby 3.2）
 - 包分类：TEST ONLY
 - 测试模型：新建空白测试模型；不要使用唯一生产模型
@@ -15,25 +15,25 @@
 
 1. 解压 GitHub Actions 下载的测试制品。
 2. 确认存在：
-   - \`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz\`
-   - 对应 \`.sha256\`
-   - 对应 \`.manifest.json\`
-   - \`BUILD-IDENTITY.json\`
-   - \`R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb\`
-   - \`LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md\`
+   - `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
+   - 对应 `.sha256`
+   - 对应 `.manifest.json`
+   - `BUILD-IDENTITY.json`
+   - `R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb`
+   - `LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md`
 3. PowerShell 执行：
 
-\`\`\`powershell
+```powershell
 Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorithm SHA256
-\`\`\`
+```
 
-4. 将结果与 \`.sha256\` 文件逐字比对。
-5. 打开 \`BUILD-IDENTITY.json\`，核对：
-   - \`classification = TEST ONLY\`
-   - \`source_commit\` 与本次发布提交一致
-   - \`source_baseline_rbZ\` 指向指定 beta.12 R83 基线
-   - \`source_baseline_sha256\` 存在且与仓库基线一致
-   - \`host_acceptance\` 明确为 REQUIRED
+4. 将结果与 `.sha256` 文件逐字比对。
+5. 打开 `BUILD-IDENTITY.json`，核对：
+   - `classification = TEST ONLY`
+   - `source_commit` 与本次发布提交一致
+   - `source_baseline_rbZ` 指向指定 beta.12 R83 基线
+   - `source_baseline_sha256` 存在且与仓库基线一致
+   - `host_acceptance` 明确为 REQUIRED
 6. 若文件缺失、SHA 不符、提交号不一致，停止安装，结果记为 FAIL。
 
 ## 2. 安装与加载
@@ -47,25 +47,25 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
    - 图标完整
    - 无重复工具栏
    - 无 Ruby Console 启动异常
-6. 打开 Ruby Console，执行随包提供的 \`R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb\`。使用实际解压路径，不要猜测路径。
+6. 打开 Ruby Console，执行随包提供的 `R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb`。使用实际解压路径，不要猜测路径。
 7. 保存完整 Ruby Console 输出和弹出的验收结果。脚本失败时保留第一条异常及完整 backtrace。
 
 ## 3. 既有功能兼容性（P0）
 
-- [ ] 原有手动端点对齐 \`J\` 正常工作
+- [ ] 原有手动端点对齐 `J` 正常工作
 - [ ] 手动对齐累计移动不超过 0.10 mm
-- [ ] \`U\` 撤销最近一次手动对齐
+- [ ] `U` 撤销最近一次手动对齐
 - [ ] 源几何变化后旧连接决定失效并要求重新审核
-- [ ] \`N/P\` 切换拓扑问题
-- [ ] \`K\` 明确保持分离
-- [ ] \`C\` 只提出连接请求，不绕过批准门禁
-- [ ] \`B\` 撤销最近一次连接决定
-- [ ] \`T\` 查看问题分类和逐项决定
-- [ ] \`L\` 导出诊断日志
-- [ ] \`Tab\` 切换笔画
-- [ ] \`F\` 显式保留源折线
-- [ ] \`X/R\` 排除/恢复路径
-- [ ] \`Enter\` 确认，\`Esc\` 取消
+- [ ] `N/P` 切换拓扑问题
+- [ ] `K` 明确保持分离
+- [ ] `C` 只提出连接请求，不绕过批准门禁
+- [ ] `B` 撤销最近一次连接决定
+- [ ] `T` 查看问题分类和逐项决定
+- [ ] `L` 导出诊断日志
+- [ ] `Tab` 切换笔画
+- [ ] `F` 显式保留源折线
+- [ ] `X/R` 排除/恢复路径
+- [ ] `Enter` 确认，`Esc` 取消
 - [ ] 取消或预检失败后模型实体数量不变
 
 ## 4. DXF / SVG / PDF 原生几何
