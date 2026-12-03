@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require 'minitest/autorun'
 require 'lines_to_arcs3/topology_review_session'
+require 'lines_to_arcs3/r83_native_topology'
 
 class R83TopologyReviewSessionTest < Minitest::Test
   include LinesToArcs3
@@ -28,6 +29,45 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert TopologyReviewSession.verify!(session,records)
     records[0][:points][1][0]=11.0
     assert_raises(ArgumentError) { TopologyReviewSession.verify!(session,records) }
+  end
+
+  def native_crossing_records
+    [
+      {points:[[0.0,0.0,0.0],[10.0,10.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0,
+       source_entity_handles:['NATIVE-A']},
+      {points:[[0.0,10.0,0.0],[10.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0,
+       source_entity_handles:['NATIVE-B']}
+    ]
+  end
+
+  def test_native_topology_requires_explicit_shared_session_approval
+    records=native_crossing_records
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    issue_id=session[:issues].first[:issue_id]
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_reviewed(records,session,issue_id)
+    end
+    approved=TopologyReviewSession.approve(session,[issue_id],actor:'operator')
+    plan=R83NativeTopology.prepare_reviewed(records,approved,issue_id)
+    assert_equal issue_id,plan[:issue_id]
+    assert_equal [0,1],plan[:connected_source_indices]
+    assert_equal 4,plan[:expected_degree]
+  end
+
+  def test_native_reviewed_prepare_rejects_stale_or_unknown_decision
+    records=native_crossing_records
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    issue_id=session[:issues].first[:issue_id]
+    approved=TopologyReviewSession.approve(session,[issue_id])
+    records[0][:points][1][0]=11.0
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_reviewed(records,approved,issue_id)
+    end
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_reviewed(native_crossing_records,approved,'not-an-issue')
+    end
   end
 
   def test_source_identity_metadata_change_invalidates_review

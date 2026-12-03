@@ -90,6 +90,19 @@ module LinesToArcs3
       session.merge(decisions:decisions)
     end
 
+    def approved_issue!(session, issue_id)
+      id=issue_id.to_s
+      issue=Array(session[:issues]).find { |item| item[:issue_id].to_s==id }
+      raise ArgumentError,'unknown topology issue ID' unless issue
+      approved=Array(session[:decisions]).any? do |decision|
+        decision[:issue_id].to_s==id &&
+          decision[:decision]=='explicitly_approved_for_followup' &&
+          decision[:geometry_changed]==false
+      end
+      raise ArgumentError,'topology issue has no explicit approval decision' unless approved
+      issue.merge(id:id)
+    end
+
     def verify!(session, records)
       actual=fingerprint(records)
       raise ArgumentError,'topology review session is stale; source geometry changed after preview' unless

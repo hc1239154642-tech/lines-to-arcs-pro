@@ -5,6 +5,7 @@ require_relative 'precision_standard'
 # Never pretend two endpoints in separate SketchUp Groups share a Vertex.
 require 'json'
 require_relative 'topology_review'
+require_relative 'topology_review_session'
 
 module LinesToArcs3
   module R83NativeTopology
@@ -146,6 +147,18 @@ module LinesToArcs3
         native_host_verified:false,
         physical_source_accuracy_certified:false
       }
+    end
+
+    # Preferred entry point for a reviewed topology decision. The legacy
+    # prepare method remains for compatibility, while this path requires a
+    # fresh shared review snapshot and an explicit issue-ID approval.
+    def prepare_reviewed(records,session,issue_id,actor: nil)
+      TopologyReviewSession.verify!(session,records)
+      issue=TopologyReviewSession.approved_issue!(session,issue_id)
+      others=Array(session[:issues]).reject do |item|
+        item[:issue_id].to_s==issue_id.to_s
+      end.map { |item| item.merge(id:item[:issue_id].to_s) }
+      prepare(records,issue,other_issues:others)
     end
 
     def mm_coords(p)
