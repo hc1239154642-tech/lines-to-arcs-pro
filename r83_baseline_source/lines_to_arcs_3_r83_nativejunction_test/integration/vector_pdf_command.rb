@@ -12,6 +12,7 @@ require_relative '../lib/lines_to_arcs3/precision_certificate'
 require_relative '../lib/lines_to_arcs3/r83_native_topology'
 require_relative 'sketchup_builder'
 require_relative 'geometry_integrity'
+require_relative '../lib/lines_to_arcs3/topology_review_session'
 
 module LinesToArcs3
   module VectorPDFCommands
@@ -114,6 +115,8 @@ module LinesToArcs3
       @model,@entities,@pdf,@page,@data,@cal,@records,@snapshot,@root_ids=
         model,entities,pdf,page,data,cal,records,snapshot,root_ids
       @done=false
+      @topology_session_records=records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
       @draw=records.map do |r|
         raw=r[:points]
         raw=sample_for_display(raw,DISPLAY_POINTS_PER_STROKE)
@@ -156,6 +159,7 @@ module LinesToArcs3
       raise 'active model/context changed' unless valid_context?
       raise 'PDF source changed since extraction' unless Digest::SHA256.file(@pdf).hexdigest==@data['pdf_sha256']
       raise 'original entity inventory changed' unless @entities.map { |e| GeometryIntegrity.identity(e) }.sort==@root_ids
+      TopologyReviewSession.verify!(@topology_session,@topology_session_records)
       GeometryIntegrity.verify_preview!(@snapshot)
     end
     def verify_root_after!(group)
@@ -180,6 +184,7 @@ module LinesToArcs3
         "原生圆弧或整圆 #{arcs} 条，直线 #{lines} 条，保留源折线 #{fallback} 条。\n" \
         "比例：#{physical}。标定不确定度以输入值为准。\n" \
         "已跳过仅填充的路径： #{@data['skipped_fill_only_paths']}.\n" \
+        "#{TopologyReviewSession.summary(@topology_session)}\n" \
         "蓝色表示通过矢量拟合检查，图纸的实际尺寸需另行核实。\n" \
         "确认创建带有源文件信息的独立群组？",MB_YESNO)==IDYES
     end
@@ -221,7 +226,9 @@ module LinesToArcs3
         group.set_attribute(dict,'manual_exclusions_json',JSON.generate(@data['manual_exclusions'] || []))
         group.set_attribute(dict,'junction_decisions_json',JSON.generate(@data['junction_decisions'] || {}))
         group.set_attribute(dict,'manual_topology_edits_json',JSON.generate(@data['manual_topology_edits'] || []))
-        group.set_attribute(dict,'topology_review_json',JSON.generate(@data['topology_review'] || {}))
+        existing_review=@data['topology_review'].is_a?(Hash) ? @data['topology_review'] : {}
+        group.set_attribute(dict,'topology_review_json',
+          JSON.generate(existing_review.merge('shared_session'=>TopologyReviewSession.report(@topology_session))))
         group.set_attribute(dict,'topology_connectivity_certified',false)
         group.set_attribute(dict,'source_sha256',@data['pdf_sha256'])
         group.set_attribute(dict,'page',@page)

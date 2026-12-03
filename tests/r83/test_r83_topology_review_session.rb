@@ -1,0 +1,60 @@
+# frozen_string_literal: true
+require 'minitest/autorun'
+require 'lines_to_arcs3/topology_review_session'
+
+class R83TopologyReviewSessionTest < Minitest::Test
+  include LinesToArcs3
+
+  def crossing_records
+    [
+      {points:[[0.0,0.0,0.0],[10.0,10.0,0.0]],source_path:1,source_entity_handles:['A']},
+      {points:[[0.0,10.0,0.0],[10.0,0.0,0.0]],source_path:2,source_entity_handles:['B']}
+    ]
+  end
+
+  def test_planar_crossing_has_stable_issue_id_and_does_not_weld
+    first=TopologyReviewSession.capture(crossing_records,source: :vector_import)
+    second=TopologyReviewSession.capture(crossing_records,source: :vector_import)
+    assert_equal :reviewed,first[:status]
+    assert_equal 1,first[:issues].length
+    assert_equal first[:issues].first[:issue_id],second[:issues].first[:issue_id]
+    assert_equal false,first[:group_geometry_welded]
+    assert_equal true,first[:requires_explicit_review]
+  end
+
+  def test_session_detects_source_geometry_change
+    records=crossing_records
+    session=TopologyReviewSession.capture(records,source: :group_recovery)
+    assert TopologyReviewSession.verify!(session,records)
+    records[0][:points][1][0]=11.0
+    assert_raises(ArgumentError) { TopologyReviewSession.verify!(session,records) }
+  end
+
+  def test_nonplanar_records_are_explicitly_not_applicable_not_pass
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,1.0]]},
+      {points:[[0.0,1.0,0.0],[10.0,1.0,0.0]]}
+    ]
+    session=TopologyReviewSession.capture(records,source: :group_recovery)
+    assert_equal :not_applicable_3d,session[:status]
+    refute session[:complete]
+    assert_match(/horizontal planar/,session[:detail])
+  end
+
+  def test_explicit_decision_is_audited_and_unknown_issue_is_rejected
+    session=TopologyReviewSession.capture(crossing_records,source: :vector_import)
+    id=session[:issues].first[:issue_id]
+    approved=TopologyReviewSession.approve(session,[id],actor:'operator')
+    assert_equal 'explicitly_approved_for_followup',approved[:decisions].first[:decision]
+    assert_equal false,approved[:decisions].first[:geometry_changed]
+    assert_raises(ArgumentError) { TopologyReviewSession.approve(session,['missing']) }
+  end
+
+  def test_invalid_or_empty_inputs_never_claim_complete_review
+    empty=TopologyReviewSession.capture([],source: :vector_import)
+    assert_equal :empty,empty[:status]
+    malformed=TopologyReviewSession.capture([{points:[[0,0,0]]}],source: :vector_import)
+    assert_equal :blocked,malformed[:status]
+    refute malformed[:complete]
+  end
+end

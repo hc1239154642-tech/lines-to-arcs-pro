@@ -8,6 +8,7 @@ require_relative '../lib/lines_to_arcs3/failure_reducer'
 require_relative 'sketchup_collector'
 require_relative 'sketchup_builder'
 require_relative 'chinese'
+require_relative '../lib/lines_to_arcs3/topology_review_session'
 
 module LinesToArcs3
   class PreviewTool
@@ -20,6 +21,11 @@ module LinesToArcs3
       @active_path = (model.active_path || []).dup
       @selection_entities = (initial_selection || candidates.flat_map { |c| c[:source_edges] }).uniq
       @group_recovery = @selection_entities.any? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
+      @topology_session_records = candidates.map do |candidate|
+        candidate.merge(source_edges:candidate[:source_edges])
+      end
+      @topology_session = TopologyReviewSession.capture(@topology_session_records,
+        source:@group_recovery ? :imported_group_recovery : :selected_edge_recovery)
       @selected_edge_ids = @selection_entities.map { |entity| GeometryIntegrity.identity(entity) }.sort
       grouped = candidates.group_by { |c| c[:entities] }
       @integrity_snapshots = grouped.to_h do |entities, records|
@@ -131,6 +137,7 @@ module LinesToArcs3
         return cancel
       end
       begin
+        TopologyReviewSession.verify!(@topology_session,@topology_session_records)
         @integrity_snapshots.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
       rescue StandardError => e
         UI.messagebox("预览后几何已变化，转换已取消。 #{Chinese.error(e)}")
@@ -148,7 +155,7 @@ module LinesToArcs3
       answer = UI.messagebox("#{mode_label}：转换 #{@candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
         "几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
-        "#{scope_note}", MB_YESNO)
+        "#{scope_note}\n#{TopologyReviewSession.summary(@topology_session)}", MB_YESNO)
       return cancel unless answer == IDYES
       # Check again after modal confirmation; the model/edit path might change
       # through another extension before the operation begins.
@@ -158,6 +165,12 @@ module LinesToArcs3
       end
       unless @model.selection.to_a.map { |e| GeometryIntegrity.identity(e) }.sort == @selected_edge_ids
         UI.messagebox('确认时选区已变化，转换已取消。')
+        return cancel
+      end
+      begin
+        TopologyReviewSession.verify!(@topology_session,@topology_session_records)
+      rescue StandardError => e
+        UI.messagebox("拓扑审核快照已失效，转换已取消。 #{Chinese.error(e)}")
         return cancel
       end
       @finished = true
