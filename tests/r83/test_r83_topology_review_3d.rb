@@ -1,0 +1,84 @@
+# frozen_string_literal: true
+require 'minitest/autorun'
+require 'lines_to_arcs3/topology_review_3d'
+
+class R83TopologyReview3DTest < Minitest::Test
+  include LinesToArcs3
+
+  def test_xy_projection_crossing_at_different_z_is_not_a_3d_intersection
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,10.0,0.0]]},
+      {points:[[0.0,10.0,5.0],[10.0,0.0,5.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal :reviewed_3d,result[:status]
+    assert_empty result[:issues]
+    assert_equal false,result[:spatial_projection_used]
+  end
+
+  def test_true_spatial_crossing_is_detected
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,10.0,10.0]]},
+      {points:[[0.0,10.0,10.0],[10.0,0.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_crossing,result[:issues].first[:type]
+    assert_in_delta 5.0,result[:issues].first[:point_mm][2],1.0e-8
+    assert_equal false,result[:native_connection_supported]
+    assert_equal false,result[:group_geometry_welded]
+  end
+
+  def test_skew_segments_with_crossing_projection_are_not_connected
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,10.0,0.0]]},
+      {points:[[0.0,10.0,2.0],[10.0,0.0,2.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_empty result[:issues]
+  end
+
+  def test_3d_collinear_overlap_is_not_misclassified_as_a_t_junction
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[5.0,0.0,0.0],[15.0,0.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_collinear_overlap,result[:issues].first[:type]
+  end
+
+  def test_spatial_t_junction_is_distinguished
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[5.0,0.0,0.0],[5.0,5.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_t_junction,result[:issues].first[:type]
+  end
+
+  def test_spatial_endpoint_gap_reports_endpoint_sides_without_welding
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[10.0,0.0,0.05],[20.0,0.0,0.05]]}
+    ]
+    result=TopologyReview3D.analyze(records,gap_mm:0.1)
+    issue=result[:issues].find { |item| item[:type]==:spatial_endpoint_gap }
+    assert issue
+    assert_equal 'end',issue[:endpoint_a]
+    assert_equal 'start',issue[:endpoint_b]
+    assert_in_delta 0.05,issue[:distance_mm],1.0e-9
+    assert_equal false,result[:group_geometry_welded]
+  end
+
+  def test_zero_length_segment_fails_closed
+    records=[{points:[[0.0,0.0,0.0],[0.0,0.0,0.0]]}]
+    assert_raises(ArgumentError) { TopologyReview3D.analyze(records) }
+  end
+
+  def test_segment_ceiling_fails_closed
+    points=(0..(TopologyReview3D::MAX_SEGMENTS+1)).map { |i| [i.to_f,0.0,0.0] }
+    assert_raises(ArgumentError) { TopologyReview3D.analyze([{points:points}]) }
+  end
+end
