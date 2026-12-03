@@ -1,0 +1,52 @@
+{
+  "package": "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz",
+  "package_sha256": "51b433c4ccf7e8ebde293ea988e703fa3fb0df044dfc97c72dc5bf149f9a9b6a",
+  "package_bytes": 534356,
+  "source_commit": "2005d2a6a5882ab1a3868b3a85f9345ec61d2365",
+  "source_tree": "c0a10a19a66273dca6c0154dc8be5c301e63614c",
+  "build_identity": "embedded:lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json",
+  "baseline_rbZ_sha256": "3e64bdc111ddb6ef09c458175465c8fa30a119c63d93f3bc58691f44d7db5111",
+  "version": "3.0.0-beta.12-r8-test.9",
+  "source_file_count": 51,
+  "toolbar_icons_preserved": 14,
+  "chinese_reason_labels": 113,
+  "missing_reason_labels": [],
+  "topology_issue_types": 17,
+  "missing_topology_issue_labels": [],
+  "spatial_review_required_types": [
+    "spatial_aligned_endpoints_not_welded",
+    "spatial_collinear_overlap",
+    "spatial_crossing",
+    "spatial_endpoint_gap",
+    "spatial_endpoint_to_segment_gap",
+    "spatial_self_intersection",
+    "spatial_t_junction",
+    "spatial_vertex_crossing",
+    "spatial_vertex_t_junction"
+  ],
+  "dxf_provenance_contract": {
+    "source_segment_identity_retained": true,
+    "source_segment_output_map": true,
+    "native_fit_child_edge_groups": true,
+    "imported_edge_source_segment_map": true,
+    "group_recovery_imported_edge_bridge": true,
+    "group_recovery_output_edge_bridge": true,
+    "native_graph_source_segment_map": true,
+    "source_document_sha256_scoped_identity": true,
+    "document_scoped_handle_index_on_import": true,
+    "document_scoped_handle_index_on_group_recovery": true,
+    "document_scoped_handle_index_on_native_graph": true,
+    "recovered_output_edge_persistent_id": true,
+    "nearest_source_edge_hint": true
+  },
+  "test_file_count": 17,
+  "host_acceptance": "REQUIRED — not certified by this build",
+  "external_dependencies": {
+    "python": "3.x",
+    "pdf": "PyMuPDF",
+    "dxf": "ezdxf",
+    "svg": "Python standard library"
+  },
+  "archive_entry_count": 52,
+  "archive_validation": "all entries byte-for-byte read-back verified; CRC32 valid"
+}
