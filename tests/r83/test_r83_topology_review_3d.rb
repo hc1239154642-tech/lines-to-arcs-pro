@@ -139,6 +139,20 @@ class R83TopologyReview3DTest < Minitest::Test
     assert_equal 2,issue[:related_segment_pairs].length
   end
 
+  def test_distinct_contacts_on_same_stroke_pair_are_not_deduplicated
+    records=[
+      {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]]},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0],[15.0,-5.0,0.0],[15.0,5.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    crossings=result[:issues].select { |issue| issue[:type]==:spatial_crossing }
+    assert_equal 3,crossings.length,result[:issues].inspect
+    xs=crossings.map { |issue| issue[:point_mm][0] }.sort
+    assert_in_delta 5.0,xs[0],1.0e-8
+    assert_in_delta 10.0,xs[1],1.0e-8
+    assert_in_delta 15.0,xs[2],1.0e-8
+  end
+
   def test_segment_ceiling_fails_closed
     points=(0..(TopologyReview3D::MAX_SEGMENTS+1)).map { |i| [i.to_f,0.0,0.0] }
     assert_raises(ArgumentError) { TopologyReview3D.analyze([{points:points}]) }

@@ -203,3 +203,7 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 现将 segment_a_indices、segment_b_indices、related_segment_pairs 纳入稳定审核记录与报告。
 - SketchUp 已导入群组恢复、矢量 P1 审核详情均显示关联线段组合数量。
 - 新增审核会话回读测试，确认四组来源线段组合能从 3D 分析一直保留到最终审核报告。
+
+
+### R3.1 反向边界补充
+- 增加同一笔画对在三个不同空间位置分别相交的案例，验证去重仅合并同一接触点的多线段组合，不会把不同交点合并为一个问题。
