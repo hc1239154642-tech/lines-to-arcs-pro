@@ -103,16 +103,19 @@ BATCH 01 退出条件：
 
 ### BATCH 02｜端点焊接、拓扑修复与双输入汇流
 
-目标：扩展 R83 已有拓扑审核/有限原生连接，并增加“已导入 SketchUp 断线群组”路径；两条输入共用拓扑服务。
+目标：将 DXF 矢量导入与用户已导入 SketchUp 群组的曲线恢复逐步汇入同一拓扑契约；避免重复建设两套几何内核。
 
-支线 D — SketchUp Edge Collector / Imported DXF Group
-- 在现有 `SketchUpCollector` 基础上增加独立的 ImportedGroupCollector，读取选定 Group、ComponentInstance、Edge；保持实例路径和 transformation。
-- 检测链、闭环、分支、未选邻接边、面边界、已有 ArcCurve；保护非目标实体。
-- 导入后群组作为隔离目标；禁止未经用户选择递归修改整个模型或组件定义。
+支线 D — SketchUp Group / Component Recovery（R1 已接入源码）
+- 复用现有 `SketchUpCollector`，正式增加「恢复已导入群组曲线」入口，不再另造重复 Collector。
+- 支持选定 Group/ComponentInstance，记录完整实例路径和 transformation；预览阶段只读，确认后在原容器 Entities 内事务式替换 Edge。
+- 保留 Group、Component、实例变换、图层/属性；共享/实时/程序化 ComponentDefinition 沿完整路径拒绝，要求 Make Unique。
+- 已新增 SketchUp 2026 Host Acceptance 用例；实际宿主验收尚未执行。
 
 支线 E — Endpoint Weld Engine
 - 空间哈希/网格索引避免 O(n²) 全量端点配对；候选距离精确计算。
-- 复用 `TopologyReview`、`TopologyReviewSession`、`JunctionDecisions` 和 `R83NativeTopology`；把当前单次 0.10 mm 手动端点对齐及单个 native junction 限制扩展为多候选/多连接组件。精确合并、近邻吸附、T 形分割、交叉节点和重复边分开处理。
+- 现有 `TopologyReview`、`TopologyReviewSession`、`JunctionDecisions` 保持独立审核；R1 已增加受控 `prepare_batch/write_batch!` 多 junction 图构建，但 Group Recovery 尚未接入这套连接图审核。
+- 当前批量图允许同一 source stroke 参与不同 stroke-pair 的多个连接；同一 stroke pair 多接触、重合 junction、未批准接触和复杂多路同点仍拒绝。
+- 手动端点移动仍受 0.10 mm 上限和误差预算约束；拓扑容差不得与拟合误差混用。
 - 每次候选显示移动距离、源点/目标点、所属实体、图层、邻接度数和潜在分支影响。
 - 焊接容差是拓扑容差，不等于 0.10 mm 曲线拟合误差；用户未给出容差时先提供诊断与候选，不自动写入。
 - 任何会改变闭环、产生分支、连接不同语义对象或影响 Face 的候选默认人工确认。
@@ -280,7 +283,7 @@ flowchart TD
 - R83 修复集成起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`。
 - R83 已有「导入 PDF／SVG／DXF」正式入口，已接入外部 parser、VectorPaths、TopologyReviewSession、JunctionDecisions 和 R83NativeTopology。
 - 当前重点不是导入入口。R1 已实现简单同圆 DXF ARC/CIRCLE/Bulge 的解析参数保留与 analytic ArcCurve 候选直通，并增加受控多 junction graph。剩余重点为混合 LINE+ARC 复合语义、复杂拓扑、多路 junction、已导入群组恢复和真实宿主回读。
-- 现有 P1 入口会建立独立导入群组；用户通过其它插件导入后形成的群组，尚未证明可以走同一套自动候选与批量拓扑恢复流程。多 junction batch graph 已接入现有矢量导入事务，但不是第三方 Group 的恢复功能。
+- 现有 P1 入口会建立独立导入群组；R1 已新增独立的「恢复已导入群组曲线」入口，能对选定 Group/Component 内可识别的 Edge 链进行预览和事务式曲线替换，并保护共享组件定义。该入口尚未与 JunctionDecisions/R83NativeTopology 的连接图决策完全统一；多 junction batch graph 仍主要服务于矢量导入流程。
 - R1 已新增实际 DXF 文件与 Ruby analytic path / batch graph 回归；GitHub Actions 触发后仍出现 `runner_id=0`、`steps=[]`，标记 RUNNER_NOT_STARTED / NOT_RUN；本地独立逻辑夹具 PASS 不替代完整项目测试。
 - Windows SketchUp 2026 实机尚未验证。
 - R1 下一动作：复合 LINE+ARC analytic path、第三方导入 Group Collector/Recovery Session、source handle→persistent_id provenance、拓扑全局差分与故障注入。
@@ -313,3 +316,14 @@ flowchart TD
 - 本地独立 Ruby 多 junction graph 规划夹具：PASS（逻辑片段核验）。
 - 完整仓库 Python/Ruby 测试：NOT_RUN（GitHub runner_id=0 / steps=[]）。
 - SketchUp 2026 Windows 实机、Undo/Redo、保存重开、RBZ：NOT_RUN。
+
+
+## 12. R1 Group Recovery 实施记录
+
+- 新增 Loader 菜单/工具栏入口：`恢复已导入群组曲线`，沿用现有 `convert` 图标，不替换原有图标。
+- 新增 `Commands.preview_imported_groups`，只接受选中的 Group/ComponentInstance。
+- 抽取公共 `preview_collected`，普通 Edge 预览和 Group Recovery 共享拟合、误差预检、PreviewTool。
+- PreviewTool 现在比较原始选区容器 identity；Group Recovery 成功后重新选择容器，而不是尝试在根编辑上下文选择嵌套 Edge。
+- Builder 的 mutation guard 新增完整 instance path 检查，保护 nested Group 所属的共享/实时/程序化 ComponentDefinition。
+- SketchUp 2026 Host Acceptance 新增：Group 内 64 Edge 圆弧恢复、ArcCurve 回读、Group transform/属性保持、嵌套共享 ComponentDefinition 拒绝。
+- 所有以上功能目前 SOURCE_PRESENT；真实 SketchUp 2026 HOST_VERIFIED 仍 NOT_RUN。

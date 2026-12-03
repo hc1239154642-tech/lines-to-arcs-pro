@@ -88,13 +88,15 @@ R83 `loader.rb` 注册：
 
 ## 5. 已导入 SketchUp Group 的恢复路径
 
-文件：`integration/sketchup_collector.rb`
-- `collect_selection` 能接收 Edge、Group、ComponentInstance，并递归遍历组/组件定义，记录 transform/path。
-- 当前 collector 主要服务于所选边链拟合；有 Face boundary、branch、unselected junction、native arc、partial curve 等保护。
-- 尚未证明它与矢量导入的 `TopologyReviewSession/JunctionDecisions/R83NativeTopology` 共用同一组 records、预览与事务入口。
-- 不能将 collector 能读取 Group 误写成“已完成第三方 DXF 导入群组自动焊接”。
-
-新增路径应独立建立 ImportedGroupRecoveryCommand/Session，先只读收集、候选预览，再复用拓扑与构建服务；默认不修改组件定义，不遍历未选中的整个模型。
+文件：`integration/sketchup_collector.rb` + `integration/sketchup_tool.rb` + `integration/sketchup_builder.rb`
+- `collect_selection` 原本已能接收 Edge、Group、ComponentInstance，并递归遍历组/组件定义，记录 transform/path。
+- R1 新增正式中文命令「恢复已导入群组曲线」和 `Commands.preview_imported_groups`；普通 Edge 入口与 Group/Component 入口分开，避免误操作。
+- 两种入口共用只读 `preview_collected`、既有 `PreviewTool` 和 `replace_batch_transactionally`；预览前收集世界坐标，构建时使用记录的逆变换回写原 Entities。
+- Group 容器和实例变换保留；转换只替换目标群组内部的 Edge，不 explode、不删除 Group。
+- `PreviewTool` 记录原始选区容器 identity，提交后重新选择 Group/Component；源几何快照在事务前复验。
+- 新增 `assert_mutation_context_safe!(entities, path:)`，沿 active_path + nested Group/Component path 检查 shared/live/procedural ComponentDefinition，避免 nested Group 的 Entities#parent 是 Group 而漏掉外层共享组件。
+- SketchUp 2026 Host Acceptance 新增 Group 内 ArcCurve 事务恢复、变换保持、属性保留和 nested shared ComponentDefinition 拒绝案例；尚未在真实宿主执行。
+- 这不是“第三方 DXF 导入群组自动焊接”；当前入口是对用户选定 Group/Component 中断线 Edge 链进行曲线拟合恢复，复杂拓扑仍受 Collector 保护规则约束。
 
 ## 6. 属性与来源追溯
 
@@ -112,7 +114,7 @@ R83 `loader.rb` 注册：
 | LTA011-AUD-02 | DXF ARC/CIRCLE 原先先离散再 Hybrid 拟合；R1 已增加同圆 analytic 直通分支 | PARTIALLY_FIXED_SOURCE_ONLY | P1 |
 | LTA011-AUD-03 | 原生拓扑连接已增加受控 batch graph；复杂多路同点/同对多接触仍拒绝 | PARTIALLY_FIXED_SOURCE_ONLY | P1 |
 | LTA011-AUD-04 | 手动 endpoint snap 仅支持开放 stroke，且 0.10 mm 上限 | CONFIRMED_LIMITATION | P1 |
-| LTA011-AUD-05 | 已导入 Group 尚未接入矢量拓扑审核闭环 | RISK_UNVERIFIED | P1 |
+| LTA011-AUD-05 | 已新增选定 Group/Component 曲线恢复入口与事务路径；宿主验收尚未执行 | PARTIALLY_FIXED_SOURCE_ONLY | P1 |
 | LTA011-AUD-06 | DXF POLYLINE/INSERT/ELLIPSE/SPLINE 覆盖证据不足 | RISK_UNVERIFIED | P1/P2 |
 | LTA011-AUD-07 | DXF source handle 与 SU persistent_id 映射未证明完整 | RISK_UNVERIFIED | P2 |
 | LTA011-AUD-08 | 真实 SketchUp 2026 Windows 端到端导入/焊接/回读未执行 | NOT_RUN | P0 验收门禁 |
@@ -122,10 +124,11 @@ R83 `loader.rb` 注册：
 1. 先加回归锁定现有正式入口和当前行为，不更换 UI。
 2. R1 已完成 analytic circular_arc parser/VectorPaths 直通及多 junction graph 初版；下一步补复合 LINE+ARC 路径语义和精确曲线交点处理。
 3. 继续穷举/二分验证多 junction graph 的端点替换、同段多 split、多个 source stroke、未批准接触和 Edge 回读。
-4. 新增第三方导入 Group Collector / Recovery Session，复用拓扑分析和安全预览，但保持独立事务上下文。
+4. 对新增「恢复已导入群组曲线」执行 SketchUp 2026 实机验收：Group/Component、嵌套变换、共享定义保护、ArcCurve 回读、Undo/Redo、保存重开。
 5. 为 source handle → SketchUp persistent_id 建立双向 provenance。
-6. 补充真实 DXF 实体样件和跨文件回归；CI Runner 修复后执行完整 Python/Ruby 测试。
-7. 每个改动必须增加真实调用入口回归；Mock 不能只返回成功值，必须兑现源文件哈希、JSON、Entities、事务和回读副作用。
+6. 将群组恢复与矢量拓扑审核服务进一步统一；当前尚未把 Group Recovery 与 JunctionDecisions/R83NativeTopology 的连接图决策合并。
+7. 补充真实 DXF 实体样件和跨文件回归；CI Runner 修复后执行完整 Python/Ruby 测试。
+8. 每个改动必须增加真实调用入口回归；Mock 不能只返回成功值，必须兑现源文件哈希、JSON、Entities、事务和回读副作用。
 
 ## 9. R1 实施后证据边界
 
@@ -135,3 +138,16 @@ R83 `loader.rb` 注册：
 - 未执行完整 Python unittest、完整 R83 Ruby Minitest、真实 SketchUp 2026 Windows 实机或最终 RBZ 构建。以上保持 NOT_RUN。
 
 不得把源码存在、测试文件存在、局部逻辑夹具 PASS 或 runner 分配失败当作宿主验收通过。
+
+
+## 10. R1 Group Recovery 源码补充
+
+R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一个或多个 SketchUp Group/ComponentInstance，在预览后恢复其中可识别的折线曲线。
+
+- 不是重新导入 DXF，也不要求原始 DXF 文件。
+- Group/Component 容器保留；通过 Collector 取得世界坐标，构建时按原实例变换逆变换回写目标 Entities。
+- 共享/实时/程序化组件定义沿完整 active_path + nested path 检查；共享定义默认拒绝，要求用户先 Make Unique。
+- 预览时不修改模型；提交复用单一批量事务、源几何快照和属性回写。
+- 提交后重新选择原 Group/Component，避免在根编辑上下文中错误选择嵌套 Edge。
+- 新增 Host Acceptance 用例，但宿主尚未执行，状态 SOURCE_PRESENT / NOT_HOST_VERIFIED。
+- 该功能当前处理可识别的 Edge 曲线链；复杂拓扑连接、T/X 交叉、分支和面边界仍由 Collector 保护，不自动焊接。
