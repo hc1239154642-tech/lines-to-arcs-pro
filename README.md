@@ -18,10 +18,10 @@
 
 ## 当前安装包
 
-- [下载 R3 TEST RBZ](artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
+- [直接下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/dd64817aed51151909c76ba8a5922b443f8a5782/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
 - SHA-256：`04b3d50e8f340f0a327fc152188b38a5e863cb5f82da5bde56995a2ee4aa627a`
-- [SHA-256 校验文件](artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.sha256)
-- [构建 Manifest](artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.manifest.json)
+- [SHA-256 校验文件](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/f20dd5b869f619ee56618cf5283a09c5cb809af9/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.sha256)
+- [构建 Manifest](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/f20dd5b869f619ee56618cf5283a09c5cb809af9/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.manifest.json)
 
 安装包对应源码提交：`2005d2a6a5882ab1a3868b3a85f9345ec61d2365`。制品提交：`dd64817aed51151909c76ba8a5922b443f8a5782`。
 
