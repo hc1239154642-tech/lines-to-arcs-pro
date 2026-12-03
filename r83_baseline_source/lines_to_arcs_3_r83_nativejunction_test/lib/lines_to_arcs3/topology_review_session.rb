@@ -135,6 +135,38 @@ module LinesToArcs3
         session.merge(decisions:decisions)
       end
 
+      # Reapply explicit human decisions after a preview is rebased onto the
+      # exact selected stroke set. Stable issue IDs survive exclusion of unrelated
+      # strokes; silently dropping KEEP SEPARATE here would make reviewed native
+      # connections fail closed at the final graph preflight.
+      def apply_decisions(session, decisions, actor: 'user')
+        rows=if decisions.is_a?(Hash)
+          decisions[:issues] || decisions['issues']
+        else
+          decisions
+        end
+        raise ArgumentError,'topology decisions must be an Array or issue snapshot' unless rows.is_a?(Array)
+        choices={}
+        rows.each do |item|
+          raise ArgumentError,'topology decision row must be a Hash' unless item.is_a?(Hash)
+          id=(item[:issue_id] || item['issue_id']).to_s
+          choice=(item[:choice] || item['choice']).to_s
+          next if choice.empty? || choice=='undecided'
+          raise ArgumentError,'topology decision is missing a stable issue ID' if id.empty?
+          raise ArgumentError,'unknown topology decision choice' unless ['connect','keep_separate'].include?(choice)
+          if choices.key?(id) && choices[id]!=choice
+            raise ArgumentError,"conflicting topology decisions for issue #{id}"
+          end
+          choices[id]=choice
+        end
+        keep_ids=choices.select { |_id,choice| choice=='keep_separate' }.keys
+        connect_ids=choices.select { |_id,choice| choice=='connect' }.keys
+        result=session
+        result=keep_separate(result,keep_ids,actor:actor) unless keep_ids.empty?
+        result=approve(result,connect_ids,actor:actor) unless connect_ids.empty?
+        result
+      end
+
       def approved_issue!(session, issue_id)
         id=issue_id.to_s
         raise ArgumentError,'native approval is not available for 3D spatial review' unless session[:status]==:reviewed

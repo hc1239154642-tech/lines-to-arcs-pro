@@ -188,6 +188,72 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_equal [0,1,2],plan[:connected_source_indices]
   end
 
+  def test_rebased_review_replays_keep_separate_before_single_native_prepare
+    records=[
+      {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0}
+    ]
+    original=TopologyReviewSession.capture(records,source: :vector_import)
+    ids=original[:issues].map { |item| item[:issue_id] }
+    assert_equal 2,ids.length
+    # Simulate VectorImportP1PreviewTool rebuilding the shared session after
+    # excluded-path filtering, then replaying the selected human decisions.
+    rebased=TopologyReviewSession.capture(records,source: :vector_import)
+    replayed=TopologyReviewSession.apply_decisions(rebased,[
+      {issue_id:ids[0],choice: :connect},
+      {issue_id:ids[1],choice: :keep_separate}
+    ],actor:'SketchUp user')
+    decisions=replayed[:decisions].to_h { |item| [item[:issue_id],item[:decision]] }
+    assert_equal 'explicitly_approved_for_followup',decisions[ids[0]]
+    assert_equal 'keep_separate',decisions[ids[1]]
+    plan=R83NativeTopology.prepare_reviewed(records,replayed,ids[0])
+    assert_equal [0,1],plan[:connected_source_indices]
+  end
+
+  def test_rebased_review_replays_batch_connections_and_separations
+    records=[
+      {points:[[0.0,0.0,0.0],[30.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[25.0,-5.0,0.0],[25.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0}
+    ]
+    original=TopologyReviewSession.capture(records,source: :vector_import)
+    ids=original[:issues].map { |item| item[:issue_id] }
+    assert_equal 3,ids.length
+    rebased=TopologyReviewSession.capture(records,source: :vector_import)
+    replayed=TopologyReviewSession.apply_decisions(rebased,[
+      {issue_id:ids[0],choice: :connect},
+      {issue_id:ids[1],choice: :connect},
+      {issue_id:ids[2],choice: :keep_separate}
+    ])
+    plan=R83NativeTopology.prepare_batch_reviewed(records,replayed,ids.first(2))
+    assert_equal 2,plan[:junctions].length
+    assert_equal [0,1,2],plan[:connected_source_indices]
+    assert_equal 'keep_separate',replayed[:decisions].find { |item| item[:issue_id]==ids[2] }[:decision]
+  end
+
+  def test_replayed_decisions_reject_conflicts_and_unknown_ids
+    records=crossing_records
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    id=session[:issues].first[:issue_id]
+    assert_raises(ArgumentError) do
+      TopologyReviewSession.apply_decisions(session,[
+        {issue_id:id,choice: :connect},{issue_id:id,choice: :keep_separate}
+      ])
+    end
+    assert_raises(ArgumentError) do
+      TopologyReviewSession.apply_decisions(session,[{issue_id:'unknown',choice: :keep_separate}])
+    end
+  end
+
   def test_reviewed_batch_prepare_requires_each_issue_approved
     records=[
       {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},

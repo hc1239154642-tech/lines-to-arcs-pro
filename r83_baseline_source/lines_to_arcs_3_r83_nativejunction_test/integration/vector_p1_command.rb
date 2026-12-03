@@ -367,10 +367,6 @@ module LinesToArcs3
       @topology=topology_selected
       @data['manual_topology_edits']=@review.edits_for_export
       requests=@junctions.connect_requests
-      keep_separate_ids=included.select { |item| item[:choice]==:keep_separate }
-        .map { |item| item[:issue_id].to_s }
-      @topology_session=TopologyReviewSession.keep_separate(
-        @topology_session,keep_separate_ids,actor:'SketchUp user')
       @data['topology_review']={
         segment_count:topology_selected[:segment_count],
         counts:topology_selected[:counts],
@@ -402,14 +398,11 @@ module LinesToArcs3
       @topology_session_records=@records
       @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
       raise "selected topology review blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
+      @topology_session=TopologyReviewSession.apply_decisions(
+        @topology_session,included,actor:'SketchUp user')
       if requests.any?
         selected_original_indices=selected.map(&:last)
         indices=selected_original_indices.each_with_index.to_h
-        selected_issues=@junctions.all.filter_map do |item|
-          next if indices[item[:stroke_a]].nil? || indices[item[:stroke_b]].nil?
-          item.merge(stroke_a:indices[item[:stroke_a]],
-                     stroke_b:indices[item[:stroke_b]])
-        end
         selected_requests=requests.map do |item|
           pair=[indices[item[:stroke_a]],indices[item[:stroke_b]]]
           raise 'R8.3 connect selection references excluded stroke' if pair.any?(&:nil?)
@@ -417,8 +410,6 @@ module LinesToArcs3
                      id:item.fetch(:issue_id).to_s)
         end
         approved_ids=selected_requests.map { |item| item.fetch(:issue_id).to_s }
-        @topology_session=TopologyReviewSession.approve(
-          @topology_session,approved_ids,actor:'SketchUp user')
         if selected_requests.length==1
           @data['native_weld_plan']=R83NativeTopology.prepare_reviewed(
             @records,@topology_session,approved_ids.first)

@@ -225,3 +225,11 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 当前源码静态契约检查确认：新 issue 类型已被中文 LABELS 和 RBZ 构建器共同识别；3D 测试已列入 R83 workflow。
 - 当前 HEAD Actions 仍是 Runner 未分配：runner_id=0、空 runner_name、steps=[]；日志不存在。状态仍 NOT_RUN，不把它归因于源码测试失败。
 - 当前尚无本轮 RBZ Artifact；不得使用 immutable baseline RBZ 冒充本轮安装包。
+
+
+### R3.4｜审核决定在选区重基后的丢失修复（源码补丁待回归）
+- 发现 Vector P1 提交路径先把 KEEP SEPARATE 写入旧会话，随后重建选中笔画审核快照，导致 KEEP SEPARATE 决定丢失；有其他接触的单/多 junction 构建会被错误阻断。
+- 新增共享 `TopologyReviewSession.apply_decisions`，在精确选区重基后按稳定 issue ID 重放 CONNECT / KEEP SEPARATE；冲突、未知 ID 和非法决定拒绝。
+- Vector P1 提交改为先重建选区快照，再统一重放人工决定，避免审核记录与最终构建计划不一致。
+- 新增单 junction、batch graph、冲突决定和未知 ID 回归案例。
+- 本次提交后的 GitHub Runner / 完整 Ruby-Python 套件及 SketchUp 2026 宿主验收仍须独立确认；不得将源码写入视为测试通过。
