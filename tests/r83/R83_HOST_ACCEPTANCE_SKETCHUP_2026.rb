@@ -135,6 +135,8 @@ module LTA_R83_HostAcceptance
         Geom::Point3d.new(1000.0*Math.cos(b).mm,1000.0*Math.sin(b).mm,0))
     end
     source_edges.first.set_attribute('LTA R83 Acceptance','group_recovery_probe','preserve')
+    source_persistent_ids=source_edges.map(&:persistent_id).sort
+    group_persistent_id=group.persistent_id
     collected=LinesToArcs3::SketchUpCollector.collect_selection([group],model:model)
     chain=collected.find { |item| item[:accepted] }
     assert!(chain && chain[:points].length==65,'selected Group was not collected as one transformed chain')
@@ -153,6 +155,19 @@ module LTA_R83_HostAcceptance
             'selected Group did not receive a native ArcCurve')
     assert!(output.first.get_attribute('LTA R83 Acceptance','group_recovery_probe')=='preserve',
             'selected Group source attributes were not preserved')
+    output.each do |edge|
+      provenance=edge.attribute_dictionary('LinesToArcs3 Provenance',false)
+      assert!(provenance && provenance['schema']=='lta-r83-sketchup-provenance-v1',
+              'Group recovery output has no provenance schema')
+      recovered_ids=JSON.parse(provenance['source_edge_persistent_ids_json'].to_s)
+      assert!(recovered_ids==source_persistent_ids,
+              'Group recovery did not retain the complete source Edge persistent_id set')
+      path_ids=JSON.parse(provenance['source_container_path_persistent_ids_json'].to_s)
+      assert!(path_ids.include?(group_persistent_id),
+              'Group recovery provenance omitted the source Group persistent_id')
+      assert!(provenance['source_mapping_method']=='nearest_source_edge_midpoint_hint',
+              'source-to-output mapping was not labelled as a hint')
+    end
     assert!(LinesToArcs3::Commands.respond_to?(:preview_imported_groups),
             'selected Group recovery command is not registered in Commands')
     {selected_group_recovery:true,group_preserved:true,transform_preserved:true,

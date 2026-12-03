@@ -444,6 +444,7 @@ module LinesToArcs3
             created_seen[key] = true
           end
           apply_attributes(new_edges, snapshots[index])
+          apply_source_provenance(new_edges, record, snapshots[index])
           fit = record.fetch(:fit)
           budget = PrecisionStandard.assess({source: 0.0, discretization: 0.0,
             fitting: PrecisionStandard.fitting_bound_mm(fit), topology: 0.0})
@@ -584,6 +585,7 @@ module LinesToArcs3
           end
         end
         {
+          persistent_id: (edge.persistent_id if edge.respond_to?(:persistent_id)),
           midpoint: Geom::Point3d.new((edge.start.position.x + edge.end.position.x) * 0.5,
                                      (edge.start.position.y + edge.end.position.y) * 0.5,
                                      (edge.start.position.z + edge.end.position.z) * 0.5),
@@ -599,6 +601,40 @@ module LinesToArcs3
           dictionaries: dictionaries
         }
       end
+    end
+
+    # Persist a trace from each reconstructed Edge to the deleted source
+    # Edge IDs and the selected Group/Component instance path. The nearest
+    # midpoint is only a per-output-edge hint; the complete source ID set is
+    # retained so it is never mistaken for a one-to-one geometric mapping.
+    def apply_source_provenance(created_edges, record, snapshots)
+      source_ids=snapshots.filter_map { |item| item[:persistent_id] }
+                           .map { |value| Integer(value) }.uniq.sort
+      path_ids=Array(record[:path]).filter_map do |entity|
+        entity.persistent_id if entity.respond_to?(:persistent_id)
+      end.map { |value| Integer(value) }
+      transform=record[:transform]
+      transform_values=transform.respond_to?(:to_a) ? transform.to_a.map(&:to_f) : nil
+      dict='LinesToArcs3 Provenance'
+      created_edges.each do |edge|
+        midpoint=Geom::Point3d.new(
+          (edge.start.position.x+edge.end.position.x)*0.5,
+          (edge.start.position.y+edge.end.position.y)*0.5,
+          (edge.start.position.z+edge.end.position.z)*0.5)
+        nearest=snapshots.min_by { |item| item[:midpoint].distance(midpoint) }
+        edge.set_attribute(dict,'schema','lta-r83-sketchup-provenance-v1')
+        edge.set_attribute(dict,'source_edge_persistent_ids_json',JSON.generate(source_ids))
+        edge.set_attribute(dict,'source_edge_count',source_ids.length)
+        edge.set_attribute(dict,'source_container_path_persistent_ids_json',JSON.generate(path_ids))
+        edge.set_attribute(dict,'source_mapping_method','nearest_source_edge_midpoint_hint')
+        edge.set_attribute(dict,'source_geometry_kind',record.dig(:fit,:model_type).to_s)
+        edge.set_attribute(dict,'source_coordinate_frame','world_mm')
+        edge.set_attribute(dict,'source_transform_json',JSON.generate(transform_values)) if transform_values
+        if nearest && nearest[:persistent_id]
+          edge.set_attribute(dict,'nearest_source_edge_persistent_id',Integer(nearest[:persistent_id]))
+        end
+      end
+      true
     end
 
     def apply_attributes(created_edges, snapshots)
