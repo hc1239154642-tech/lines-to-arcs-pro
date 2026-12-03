@@ -6,7 +6,7 @@ on:
     branches: [main, fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   r83-regressions:
     runs-on: ubuntu-latest
@@ -46,6 +46,24 @@ jobs:
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_3d.rb
       - name: Collector 25-point contract regression
         run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
+      - name: Bind host checklist to exact source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          path = Path("docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md")
+          text = path.read_text(encoding="utf-8")
+          text, count = re.subn(
+              r"`source_commit = [0-9a-f]{40}`",
+              "`source_commit = " + os.environ["GITHUB_SHA"] + "`",
+              text,
+          )
+          if count != 1:
+              raise SystemExit(f"expected one source_commit identity field, found {count}")
+          path.write_text(text, encoding="utf-8")
+          PY
       - name: Verify R83 source version, Chinese labels, icons and R3 host checklist
         run: python scripts/build_r83_test_rbz.py
       - name: Upload beta.12 R83 L01-L08 R3 TEST package
@@ -61,3 +79,46 @@ jobs:
             dist/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish CI-verified R3 TEST package to the integration branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/lta011-dxf-recovery-r83'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp dist/*.rbz artifacts/
+          cp dist/*.sha256 artifacts/
+          cp dist/*.manifest.json artifacts/
+          cp dist/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md docs/
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          name = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3"
+          manifest = json.loads(Path(f"artifacts/{name}.rbz.manifest.json").read_text(encoding="utf-8"))
+          sha = manifest["package_sha256"]
+          source = manifest["source_commit"]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          run_url = f"https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/{run_id}"
+          raw = f"https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts"
+          readme_path = Path("README.md")
+          readme = readme_path.read_text(encoding="utf-8")
+          readme = re.sub(r"- SHA-256：`[0-9a-f]{64}`", f"- SHA-256：`{sha}`", readme)
+          readme = re.sub(r"安装包对应源码提交：`[0-9a-f]{40}`。", f"安装包对应源码提交：`{source}`。", readme)
+          readme = re.sub(r"https://raw\.githubusercontent\.com/[^\s)]+\.rbz\.sha256", f"{raw}/{name}.rbz.sha256", readme)
+          readme = re.sub(r"https://raw\.githubusercontent\.com/[^\s)]+\.rbz\.manifest\.json", f"{raw}/{name}.rbz.manifest.json", readme)
+          readme = re.sub(r"- 最近一次 GitHub Actions：.*", f"- 最近一次 GitHub Actions：[成功运行 {run_id}]({run_url})；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。", readme)
+          readme_path.write_text(readme, encoding="utf-8")
+          notes_path = Path("docs/RELEASE_NOTES_R3_TEST_ZH.md")
+          notes = notes_path.read_text(encoding="utf-8")
+          notes = re.sub(r"- 源码提交：`[0-9a-f]{40}`", f"- 源码提交：`{source}`", notes)
+          notes = re.sub(r"- SHA-256：`[0-9a-f]{64}`", f"- SHA-256：`{sha}`", notes)
+          notes = notes.replace("| GitHub Actions 完整回归 | NOT PASS；最近运行失败且无可核验步骤 |",
+                                 f"| GitHub Actions 完整回归 | PASS；[Run {run_id}]({run_url}) |")
+          notes_path.write_text(notes, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts/*.rbz artifacts/*.sha256 artifacts/*.manifest.json docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md README.md docs/RELEASE_NOTES_R3_TEST_ZH.md
+          if ! git diff --cached --quiet; then
+            git commit -m "build(r3): publish CI-verified TEST package"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
