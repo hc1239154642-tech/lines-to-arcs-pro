@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `d9c60bda17c01ef82ba45dc4e4ca6be3e1b321e0`
+- Current source checkpoint: `6769a653a1755e53be8e16470b6db64d843618e6`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -118,3 +118,12 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - Vector Import 将共享审核报告并入原有 topology_review_json，保留既有字段。
 - 新增纯 Ruby 测试：稳定 issue ID、输入变更失效、3D 不适用状态、显式批准记录、空/无效输入 fail closed。
 - CI 已增加专门测试步骤；本次提交后的 Action 尚待 Runner 实际执行。
+
+
+## R2.1：审核决策正式接入原生拓扑预构建
+
+- `TopologyReviewSession.approved_issue!` 只接受当前审核会话中存在、且带有显式批准记录的 issue ID。
+- `R83NativeTopology.prepare_reviewed` 成为推荐入口：先验证源输入 SHA-256，再检查 issue ID 与批准记录，最后调用原有几何预构建。
+- 未批准 issue、未知 issue ID、审核后几何变化均在几何写入前拒绝。
+- 旧 `prepare` 保留，避免破坏既有 R83 测试/调用兼容；新统一流程使用 `prepare_reviewed`。
+- 新增纯 Ruby 与 SketchUp 2026 Host Acceptance 对应测试，覆盖批准门禁、稳定 ID 和 stale snapshot。

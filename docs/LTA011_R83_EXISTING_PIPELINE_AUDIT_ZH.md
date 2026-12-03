@@ -209,3 +209,12 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - 两类 Preview 共用审核摘要和 stale-input 检查；确认前后重新验证指纹。
 - PDF 导入把共享审核报告并入 topology_review_json，旧字段不覆盖。
 - 新增 Ruby 单测并加入 R83 workflow。
+
+
+## 16. R2.1 人工批准门禁与 NativeTopology 对接
+
+- 新增 `TopologyReviewSession.approved_issue!`，只返回存在于当前 session 且已明确批准的 issue。
+- 新增 `R83NativeTopology.prepare_reviewed`：验证 session 指纹、批准记录和其他同 stroke-pair 问题，再进入既有几何 prepare。
+- 未批准、未知 ID、输入快照失效全部在写入前拒绝。
+- 保留原 `prepare` 低层兼容入口；统一审核流程应走 `prepare_reviewed`。
+- 新增 Ruby 单测和 SketchUp 2026 Host Acceptance 纯逻辑用例。

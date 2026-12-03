@@ -376,3 +376,12 @@ flowchart TD
 4. 明确 3D 非水平共面输入为 not-applicable，不冒充平面审核通过。
 5. 人工批准记录独立于几何构建；未进入后续显式 NativeTopology prepare/write 前，不得产生焊接副作用。
 6. 自动回归覆盖稳定 ID、快照失效、3D 不适用、未知 ID 拒绝、空输入与异常 fail closed。
+
+
+## 18. R2.1 审核决策到原生构建的门禁
+
+- 人工批准必须指向稳定 issue ID，不允许仅凭数组索引。
+- 批准记录不修改几何；构建前由 `prepare_reviewed` 再次校验输入指纹。
+- 同一 stroke pair 存在其他未处理接触时，沿用 R83 原有拒绝规则，不因批准一个 issue 自动放行其余接触。
+- 保留旧 prepare API 兼容，统一新流程采用 session → explicit approval → prepare_reviewed → transactional write。
+- 测试覆盖未批准、未知 ID、过期 session、成功预构建。
