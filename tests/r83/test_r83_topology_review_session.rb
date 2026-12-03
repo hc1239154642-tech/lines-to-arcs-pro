@@ -153,6 +153,38 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_equal [0,1],plan[:connected_source_indices]
   end
 
+  def test_keep_separate_decision_is_audited_and_unknown_issue_rejected
+    session=TopologyReviewSession.capture(crossing_records,source: :vector_import)
+    id=session[:issues].first[:issue_id]
+    kept=TopologyReviewSession.keep_separate(session,[id],actor:'operator')
+    assert_equal 'keep_separate',kept[:decisions].first[:decision]
+    assert_equal false,kept[:decisions].first[:geometry_changed]
+    assert_raises(ArgumentError) do
+      TopologyReviewSession.keep_separate(session,['unknown'])
+    end
+  end
+
+  def test_reviewed_batch_allows_explicitly_kept_separate_other_contact
+    records=[
+      {points:[[0.0,0.0,0.0],[30.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[25.0,-5.0,0.0],[25.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    ids=session[:issues].map { |item| item[:issue_id] }
+    assert_equal 3,ids.length
+    decided=TopologyReviewSession.keep_separate(session,[ids[2]],actor:'operator')
+    approved=TopologyReviewSession.approve(decided,ids.first(2),actor:'operator')
+    plan=R83NativeTopology.prepare_batch_reviewed(records,approved,ids.first(2))
+    assert_equal 2,plan[:junctions].length
+    assert_equal [0,1,2],plan[:connected_source_indices]
+  end
+
   def test_reviewed_batch_prepare_requires_each_issue_approved
     records=[
       {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
