@@ -168,7 +168,7 @@ module LTA_R83_HostAcceptance
     nested=definition.entities.add_group
     nested.entities.add_line([0,0,0],[10.mm,0,0])
     first=model.entities.add_instance(definition,Geom::Transformation.new)
-    second=model.entities.add_instance(definition,Geom::Transformation.translation([100.mm,0,0]))
+    second=model.entities.add_instance(definition,Geom::Transformation.translation(Geom::Vector3d.new(100.mm,0,0)))
     message=nil
     begin
       LinesToArcs3::SketchUpBuilder.assert_mutation_context_safe!(

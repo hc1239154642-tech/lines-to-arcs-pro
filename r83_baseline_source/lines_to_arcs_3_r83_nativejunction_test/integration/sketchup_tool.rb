@@ -126,7 +126,8 @@ module LinesToArcs3
         return cancel
       end
       unless @model.selection.to_a.map { |e| GeometryIntegrity.identity(e) }.sort == @selected_edge_ids
-        UI.messagebox('预览后选区已变化，请重新执行「预览并转换」。')
+        command_name=@group_recovery ? '恢复已导入群组曲线' : '预览并转换'
+        UI.messagebox("预览后选区已变化，请重新执行「#{command_name}」。")
         return cancel
       end
       begin
