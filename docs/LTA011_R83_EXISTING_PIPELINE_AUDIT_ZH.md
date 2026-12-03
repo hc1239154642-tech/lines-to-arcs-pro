@@ -176,3 +176,14 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - 新增 SketchUp 2026 Host Acceptance：VectorPaths 解析混合 LINE+ARC，Builder 创建原生输出，再执行最终导入验收器。
 
 当前状态：源码和 Host Acceptance 测试已提交；SketchUp 实机未执行，HOST_NOT_VERIFIED。
+
+
+## 13. R1 来源 Handle → SketchUp persistent_id 追溯闭环（源码已接通，宿主未验收）
+
+- `VectorPaths.fit_strokes` 对每条路径保留 source entity handles、entity types 和 segment indices；即使走 Hybrid fallback，也从原始 stroke/segments 回填来源信息。
+- `VectorPDFPreviewTool.write_stroke_provenance!` 在每条矢量笔画 Group 和输出 Edge 上写入来源 handle/type/segment index；Group 同时记录输出 Edge persistent_id 列表，映射范围明确标为 source_stroke。
+- `R83NativeTopology.prepare` 与 `prepare_batch` 将来源信息带入连接图；单 junction 与 batch graph 输出 Edge 均记录 source stroke/handle，输出 Group 保存 handle → output Edge persistent_id 映射。
+- Group Recovery 复制上游 Edge 属性时保留原 DXF handle 字段，并追加完整 source Edge persistent_id 集、Group/Component path IDs、变换矩阵和最近中点来源提示；上游 schema 独立保留。
+- 新增 Host Acceptance：单 junction handle 映射、多 junction graph handle 映射、混合 Composite 输出 Edge ID、Group Recovery 上游 handle 继承。
+- 该链路目前 SOURCE_PRESENT / WIRED；真实 SketchUp 2026 运行尚未执行，仍 NOT_HOST_VERIFIED。
+

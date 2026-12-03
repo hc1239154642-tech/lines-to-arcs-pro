@@ -346,3 +346,13 @@ flowchart TD
 - 现在 Composite 最终验收检查输出 Edge 有效、ArcCurve 数量与子段一致、每条直线端点唯一回读。
 - 导入确认 UI 对 Composite 内部的直线/圆弧逐段计数，不再把复合路径误报为源折线 fallback。
 - 新增 SketchUp 2026 Host Acceptance 覆盖 VectorPaths → Builder → 最终验收器的完整混合路径；该用例尚未在 SketchUp 实机执行。
+
+
+## 15. R1 来源追溯与多 junction 宿主用例
+
+- 普通矢量导入：每个 stroke Group 和 output Edge 保存 DXF entity handle/type/segment indices；stroke Group 保存输出 Edge persistent_id。
+- 单 junction 与 batch graph：计划携带 source provenance，native graph 每条输出 Edge 记录来源 stroke/handle，native output Group 保存 handle → output Edge persistent_id 映射。
+- Group Recovery：在保留上游 DXF handle 字段的基础上，追加原 SketchUp Edge persistent_id 集、Group/Component 路径 ID、实例变换和明确标注的最近中点提示。
+- 映射精度声明：当前是 source-stroke 级来源关联，不宣称每个 DXF 子段与每个 SketchUp 输出 Edge 一一对应；nearest-midpoint 只用于恢复提示。
+- 新增 SketchUp 2026 Host Acceptance：单 junction、多 junction graph、混合 LINE+ARC composite、DXF handle 到输出 Edge persistent_id、Group Recovery 上游来源继承。
+- 源码与宿主用例已提交；完整测试和实机运行仍 NOT_RUN。

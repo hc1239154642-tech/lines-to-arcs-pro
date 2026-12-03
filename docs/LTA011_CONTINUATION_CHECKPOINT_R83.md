@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `3def827ca423ca8a432ce3442dac0f1695f39866`
+- Current source checkpoint: `9aea79a22fc9f348972652798fceb253d4388fbf`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -48,6 +48,10 @@
 - Builder snapshots each source Edge `persistent_id` before deletion and writes `lta-r83-sketchup-provenance-v1` metadata to every output Edge: full source Edge ID set, selected Group/Component path IDs, transform matrix, coordinate frame, geometry kind, and a clearly labelled nearest-midpoint source hint (not claimed as exact one-to-one mapping).
 - Host acceptance now asserts the source Edge ID set and source Group ID are preserved in output provenance.
 - Added a SketchUp 2026 host case that creates a real mixed LINE+ARC composite through VectorPaths → SketchUpBuilder and calls the final VectorPDFPreviewTool native-result gate; not run yet.
+- Extracted `write_stroke_provenance!` as the common VectorPDFPreviewTool writer; ordinary vector paths now store source entity handles/types/segment indices on the stroke Group and each output Edge, plus output Edge persistent IDs on the stroke Group.
+- `R83NativeTopology.prepare` / `prepare_batch` now carry source provenance. Both single and batch native graph writers annotate every generated Edge with source stroke/handle metadata and persist source-handle → output Edge persistent_id maps on the native output Group.
+- Group Recovery now preserves the upstream vector provenance schema and DXF entity handle fields while appending source Edge persistent_id set, selected Group/Component path IDs and transform matrix. Upstream schema is retained separately.
+- Host acceptance now covers source-handle mapping for single junctions, multi-junction graph output, mixed analytic import output IDs, and upstream handle survival through Group Recovery.
 - Preview tracks the original container identity; successful commit reselects the original Group/Component instead of trying to select nested Edges from model root.
 - Mutation guard now checks full active_path + nested Group/Component path, protecting shared/live/procedural ComponentDefinitions even when the immediate Entities parent is a nested Group.
 - Added SketchUp 2026 host acceptance cases for Group-contained 64-Edge arc recovery, ArcCurve readback, Group transform/attribute preservation and nested shared ComponentDefinition refusal.
@@ -78,7 +82,7 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 
 ## Not executed / not claimed
 - No full repository Python unittest or R83 Ruby Minitest run. Latest push workflows at `3def827ca423ca8a432ce3442dac0f1695f39866` again completed with `runner_id=0`, `runner_name=""`, and `steps=[]`; status is RUNNER_NOT_STARTED / NOT_RUN.
-- No real SketchUp 2026 Windows host run.
+- No real SketchUp 2026 Windows host run. The new multi-junction, mixed composite and end-to-end provenance host acceptance cases remain NOT_RUN.
 - No real ArcCurve/Vertex/Face readback in SketchUp.
 - No Undo/Redo, save/reopen or transaction fault injection in host for new Group Recovery.
 - No TEST RBZ built in this checkpoint.
