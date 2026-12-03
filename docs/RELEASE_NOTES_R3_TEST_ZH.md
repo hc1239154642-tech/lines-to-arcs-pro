@@ -6,9 +6,8 @@
 - 集成批次：`LTA-011 R3`
 - 内部构建版本：`3.0.0-beta.12-r8-test.9`
 - 安装包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
-- 源码提交：`2005d2a6a5882ab1a3868b3a85f9345ec61d2365`
-- 制品提交：`dd64817aed51151909c76ba8a5922b443f8a5782`
-- SHA-256：`04b3d50e8f340f0a327fc152188b38a5e863cb5f82da5bde56995a2ee4aa627a`
+- 源码提交：`4dc917135fe7cf0bcad17a568673f983216d834b`
+- SHA-256：`fb2008cf5648d66a6e18b8e37eac321ca22fa38ab0931f2cc45502cf6ab2bf9a`
 
 **发布级别：TEST ONLY。本文是候选构建说明，不是 Stable 正式发布公告。**
 
@@ -24,9 +23,9 @@
 
 ## 已核验的制品项目
 
-- RBZ 共 52 个 ZIP 条目。
+- RBZ 共 54 个 ZIP 条目。
 - 已对读取到的每个本地 ZIP 条目执行 CRC32 核验，未发现条目 CRC 错误。
-- 已从 GitHub 保存的 RBZ 字节重新计算 SHA-256，并同步修正校验文件与 Manifest。
+- 已从重建的 RBZ 计算 SHA-256，并同步更新校验文件与 Manifest。
 - 制品结构核验不等于功能验收，也不等于 GitHub Actions 回归通过。
 
 ## 未关闭的正式发布门禁
