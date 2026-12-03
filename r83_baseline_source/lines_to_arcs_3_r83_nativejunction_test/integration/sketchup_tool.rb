@@ -95,9 +95,18 @@ module LinesToArcs3
       true
     end
 
+    def sync_topology_session_decisions!
+      source=@topology_session[:source] || :selected_edge_recovery
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source:source)
+      ids=@topology_decisions.select { |_id,decision| decision=='keep_separate' }.keys
+      @topology_session=TopologyReviewSession.keep_separate(
+        @topology_session,ids,actor:'SketchUp user')
+    end
+
     def undo_topology_issue_decision
       return false if @topology_decision_history.empty?
       @topology_decisions=@topology_decision_history.pop
+      sync_topology_session_decisions!
       VectorDiagnostics.mark('topology_issue_decision_undo') if defined?(VectorDiagnostics)
       true
     end
