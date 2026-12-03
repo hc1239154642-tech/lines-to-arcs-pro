@@ -90,6 +90,11 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] 批量批准仅包含明确选择的 Issue ID
 - [ ] 同一笔画对存在第二个未处理接触时，拒绝自动焊接
 - [ ] 多连接点共点或重复分割时拒绝
+- [ ] 连接图任意待重建 stroke 若还接触图外 stroke，未审核时必须阻止 batch prepare
+- [ ] 明确 KEEP SEPARATE 图外接触后，允许其他已批准连接安全构建
+- [ ] 相邻线段正常连续不误报；相邻反向回折必须报告自相交
+- [ ] 大尺度近乎平行但实际相交的 2D/3D 线段不能漏检
+- [ ] 大尺度近乎平行但不共线的线段不能误报共线重叠
 - [ ] 构建后检查原生 SketchUp Vertex 的共享关系和度数
 - [ ] 每条输出 Edge 的 persistent_id 可追溯到来源笔画/实体句柄
 
