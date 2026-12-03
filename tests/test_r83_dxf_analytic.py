@@ -54,6 +54,8 @@ class R83DXFAnalyticSemanticsTest(unittest.TestCase):
         self.assertTrue(all(s["type"] == "circular_arc" for s in circle["segments"]))
         self.assertEqual(circle["source_entity_type"], "CIRCLE")
         self.assertTrue(all(s["source_entity_handle"] == handles["circle"] for s in circle["segments"]))
+        self.assertTrue(all(s['source_geometry']['semantic_type'] == 'circular_arc' for s in circle['segments']))
+        self.assertAlmostEqual(2 * math.pi, sum(s['source_geometry']['sweep_rad'] for s in circle['segments']), places=9)
         self.assertAlmostEqual(-2 * math.pi, sum(s["sweep_rad"] for s in circle["segments"]), places=9)
 
         arc = by_handle[handles["arc"]]
@@ -62,6 +64,8 @@ class R83DXFAnalyticSemanticsTest(unittest.TestCase):
         self.assertEqual(arc["segments"][0]["source_entity_type"], "ARC")
         self.assertEqual(arc["segments"][0]["source_entity_handle"], handles["arc"])
         self.assertAlmostEqual(-math.pi / 2, arc["segments"][0]["sweep_rad"], places=9)
+        self.assertAlmostEqual(math.pi / 2, arc['segments'][0]['source_geometry']['sweep_rad'], places=9)
+        self.assertEqual(arc['segments'][0]['source_geometry']['p'], [[140.0, 20.0], [120.0, 40.0]])
 
         positive = by_handle[handles["positive"]]["segments"][0]
         negative = by_handle[handles["negative"]]["segments"][0]
@@ -71,6 +75,8 @@ class R83DXFAnalyticSemanticsTest(unittest.TestCase):
         self.assertGreater(negative["sweep_rad"], 0)
         self.assertEqual(positive["source_entity_type"], "LWPOLYLINE")
         self.assertEqual(negative["source_entity_type"], "LWPOLYLINE")
+        self.assertEqual(positive['source_geometry']['source_bulge'], 1.0)
+        self.assertEqual(negative['source_geometry']['source_bulge'], -1.0)
 
     def test_existing_unsupported_visible_entity_still_fails_closed(self):
         def draw(model):
