@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `039c3081c12f4c77701434f2b48af65392f55434`
+- Current source checkpoint: `38fab6170d89ac57c5c417a17a971fb892641e93`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -215,3 +215,13 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 内部顶点由相邻两个 segment 发现时执行位置去重，并保留两段来源。
 - 外部端点间隙不重复生成第二种 issue；3D 仍只读分类，禁止自动连接。
 - 新增三项边界测试，并把新问题类型加入中文标签与 RBZ 构建标签门禁。
+
+
+## R3.1—R3.3 当前收束状态（2026-12-03）
+
+- R3.1：3D 同一空间接触由多个相邻 segment pair 重复发现的问题已在分析层归并；全部关联 segment pair 保留。新增同一顶点交叉、内部顶点 T 接触、不同位置多交点回归。
+- R3.2：统一审核 Session、Group Recovery 与 Vector P1 详情保留并显示相关 segment pair；报告回读新增测试。
+- R3.3：新增 3D 开放端点到另一笔画线段内部/内部顶点的近接间隙分类，复用空间网格；端点—端点 gap 不重复报告；新增中文标签与构建门禁。
+- 当前源码静态契约检查确认：新 issue 类型已被中文 LABELS 和 RBZ 构建器共同识别；3D 测试已列入 R83 workflow。
+- 当前 HEAD Actions 仍是 Runner 未分配：runner_id=0、空 runner_name、steps=[]；日志不存在。状态仍 NOT_RUN，不把它归因于源码测试失败。
+- 当前尚无本轮 RBZ Artifact；不得使用 immutable baseline RBZ 冒充本轮安装包。
