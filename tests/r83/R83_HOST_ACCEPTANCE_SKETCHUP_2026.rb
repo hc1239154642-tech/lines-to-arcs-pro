@@ -75,6 +75,41 @@ module LTA_R83_HostAcceptance
   end
 
 
+  def test_shared_topology_review_session_on_host
+    records=[
+      record([[0.0,0.0,0.0],[10.0,10.0,0.0]]),
+      record([[0.0,10.0,0.0],[10.0,0.0,0.0]])
+    ]
+    records[0][:source_entity_handles]=['HOST-SESSION-A']
+    records[1][:source_entity_handles]=['HOST-SESSION-B']
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_acceptance)
+    assert!(session[:status]==:reviewed && session[:complete],
+            "shared topology review did not complete: #{session.inspect}")
+    assert!(session[:issues].length==1,'shared review did not find exactly one crossing')
+    issue_id=session[:issues].first[:issue_id]
+    assert!(LinesToArcs3::TopologyReviewSession.verify!(session,records),
+            'shared review fingerprint failed on unchanged source')
+    begin
+      LinesToArcs3::R83NativeTopology.prepare_reviewed(records,session,issue_id)
+      raise 'unapproved topology issue unexpectedly prepared'
+    rescue ArgumentError => error
+      raise unless error.message.include?('explicit approval')
+    end
+    approved=LinesToArcs3::TopologyReviewSession.approve(session,[issue_id],actor:'host_acceptance')
+    plan=LinesToArcs3::R83NativeTopology.prepare_reviewed(records,approved,issue_id)
+    assert!(plan[:expected_degree]==4,'approved crossing did not prepare expected native degree')
+    changed=records.map { |item| item.merge(points:item[:points].map(&:dup)) }
+    changed[0][:points][1][0]=11.0
+    begin
+      LinesToArcs3::R83NativeTopology.prepare_reviewed(changed,approved,issue_id)
+      raise 'stale topology session unexpectedly prepared'
+    rescue ArgumentError => error
+      raise unless error.message.include?('stale')
+    end
+    {shared_review:true,stable_issue_id:issue_id,explicit_approval:true,
+     stale_snapshot_rejected:true,native_degree:plan[:expected_degree]}
+  end
+
   # Two independently approved crossings on one source stroke are
   # constructed in one native graph and retain source-handle -> Edge IDs.
   def test_native_multi_junction_batch(model)
@@ -328,6 +363,7 @@ module LTA_R83_HostAcceptance
     entities = model.active_entities
     before_count = entities.length
     results = {}
+    results[:shared_topology_review_session] = test_shared_topology_review_session_on_host
     results[:native_multi_junction_batch] = test_native_multi_junction_batch(model)
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
