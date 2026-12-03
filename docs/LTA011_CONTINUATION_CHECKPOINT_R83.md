@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `7b692d5a74c89907cbb9edd6c31b3cac6fe05a7b`
+- Current source checkpoint: `6eab34ca0a552d6c9e70fbcbdbb10a186798ae45`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
