@@ -7,6 +7,7 @@ module LinesToArcs3
     module_function
 
     EPS = 1.0e-8
+    PARAM_EPS = 1.0e-12
     GAP_MM = PrecisionStandard::JUNCTION_SEARCH_MM
     MAX_SEGMENTS = 20_000
     MAX_CELL_REFERENCES = 400_000
@@ -75,14 +76,14 @@ module LinesToArcs3
 
     def stroke_endpoint?(segment, parameter)
       return true if parameter <= EPS && segment[:segment].zero?
-      parameter >= 1.0-EPS && segment[:segment] == segment[:count]-1
+      parameter >= 1.0-PARAM_EPS && segment[:segment] == segment[:count]-1
     end
 
     def segment_intersection_point(a,b)
       p=a[:a];q=b[:a]
       r=sub(a[:b],p);s=sub(b[:b],q)
       denom=cross(r,s)
-      return nil if denom.abs <= EPS * Math.hypot(*r) * Math.hypot(*s)
+      return nil if denom.abs <= PARAM_EPS * Math.hypot(*r) * Math.hypot(*s)
       qp=sub(q,p)
       t=cross(qp,s)/denom
       return nil unless t.finite?
@@ -96,7 +97,7 @@ module LinesToArcs3
       denom=cross(r,s)
       scale=Math.hypot(*r)*Math.hypot(*s)
       raise ArgumentError,'topology calculation overflowed' unless scale.finite?
-      if denom.abs <= EPS * scale
+      if denom.abs <= PARAM_EPS * scale
         # Parallel: only count positive-length collinear overlaps.
         r_length=Math.hypot(*r)
         return nil unless cross(qp,r).abs <= EPS*r_length
@@ -111,9 +112,9 @@ module LinesToArcs3
       end
       t=cross(qp,s)/denom
       u=cross(qp,r)/denom
-      return nil unless t.between?(-EPS,1.0+EPS) && u.between?(-EPS,1.0+EPS)
-      t_edge=t <= EPS || t >= 1.0-EPS
-      u_edge=u <= EPS || u >= 1.0-EPS
+      return nil unless t.between?(-PARAM_EPS,1.0+PARAM_EPS) && u.between?(-PARAM_EPS,1.0+PARAM_EPS)
+      t_edge=t <= PARAM_EPS || t >= 1.0-PARAM_EPS
+      u_edge=u <= PARAM_EPS || u >= 1.0-PARAM_EPS
       if t_edge && u_edge
         # Both source segments can meet at an internal polyline vertex. The
         # whole-stroke endpoint pass below cannot see these internal contacts.

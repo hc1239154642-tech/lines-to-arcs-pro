@@ -8,7 +8,7 @@ module LinesToArcs3
     module_function
 
     EPS_MM = 1.0e-8
-    PARAM_EPS = 1.0e-9
+    PARAM_EPS = 1.0e-12
     MAX_SEGMENTS = 20_000
     MAX_CELL_REFERENCES = 400_000
     MAX_PAIRS = 500_000
@@ -66,6 +66,7 @@ module LinesToArcs3
       # drawing size and can misclassify long, slightly divergent segments.
       return nil if length(cross3(u,v))>PARAM_EPS*lu*lv
       return nil if length(cross3(u,w))>EPS_MM*lu
+      return nil if length(cross3(sub(b[:b],a[:a]),u))>EPS_MM*lu
       uu=dot(u,u);vv=dot(v,v)
       t0=dot(w,u)/uu
       t1=dot(sub(b[:b],a[:a]),u)/uu
@@ -85,10 +86,12 @@ module LinesToArcs3
       aa=dot(u,u);bb=dot(u,v);cc=dot(v,v);dd=dot(u,w);ee=dot(v,w)
       raise ArgumentError,'nonfinite 3D segment metric' unless [aa,bb,cc,dd,ee].all?(&:finite?)
       raise ArgumentError,'degenerate 3D segment' if aa<=EPS_MM*EPS_MM || cc<=EPS_MM*EPS_MM
-      denominator=aa*cc-bb*bb
-      # denominator/(aa*cc) is sin²(theta), so the threshold must be
-      # dimensionless rather than a length tolerance squared.
-      s=if denominator.abs>(PARAM_EPS*PARAM_EPS)*aa*cc
+      cross_uv=cross3(u,v)
+      denominator=dot(cross_uv,cross_uv)
+      raise ArgumentError,'3D segment angle metric overflowed' unless denominator.finite?
+      # |u×v|² is aa*cc*sin²(theta), computed directly to avoid
+      # catastrophic cancellation in aa*cc - dot(u,v)² for near-parallel lines.
+      s=if denominator>(PARAM_EPS*PARAM_EPS)*aa*cc
           clamp((bb*ee-cc*dd)/denominator)
         else
           0.0
