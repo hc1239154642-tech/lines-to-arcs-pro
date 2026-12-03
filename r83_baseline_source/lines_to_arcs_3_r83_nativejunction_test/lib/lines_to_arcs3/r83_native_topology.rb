@@ -161,6 +161,18 @@ module LinesToArcs3
       prepare(records,issue,other_issues:others)
     end
 
+    def prepare_batch_reviewed(records,session,issue_ids,actor: nil)
+      TopologyReviewSession.verify!(session,records)
+      ids=Array(issue_ids).map(&:to_s).uniq
+      assert!(ids.length.between?(2,MAX_BATCH_JUNCTIONS),
+              'reviewed batch requires 2..64 unique approved issue IDs')
+      issues=ids.map { |id| TopologyReviewSession.approved_issue!(session,id) }
+      all_issues=Array(session[:issues]).map do |item|
+        item.merge(id:item[:issue_id].to_s)
+      end
+      prepare_batch(records,issues,other_issues:all_issues)
+    end
+
     def mm_coords(p)
       [p.x.to_f*25.4,p.y.to_f*25.4,p.z.to_f*25.4]
     end
