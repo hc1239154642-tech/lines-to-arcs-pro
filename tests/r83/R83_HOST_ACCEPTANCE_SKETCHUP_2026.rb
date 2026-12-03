@@ -90,7 +90,9 @@ module LTA_R83_HostAcceptance
     end
     analysis=LinesToArcs3::TopologyReview.analyze(records)
     assert!(analysis[:complete],'multi-junction topology analysis incomplete')
-    issues=analysis[:issues]
+    issues=analysis[:issues].each_with_index.map do |issue,index|
+      issue.merge(id:"HOST-BATCH-JUNCTION-#{index+1}")
+    end
     assert!(issues.length==2 && issues.all? { |issue| issue[:type]==:crossing },
             "expected two approved crossings, got #{issues.inspect}")
     plan=LinesToArcs3::R83NativeTopology.prepare_batch(
