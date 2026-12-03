@@ -233,3 +233,9 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - Vector P1 提交改为先重建选区快照，再统一重放人工决定，避免审核记录与最终构建计划不一致。
 - 新增单 junction、batch graph、冲突决定和未知 ID 回归案例。
 - 本次提交后的 GitHub Runner / 完整 Ruby-Python 套件及 SketchUp 2026 宿主验收仍须独立确认；不得将源码写入视为测试通过。
+
+
+### R3.4 统一决策回放补充
+- Group/Component Recovery 与 Vector P1 现在共用 `TopologyReviewSession.apply_decisions` 重放稳定 issue ID 决定；Group Recovery 仍只允许 KEEP SEPARATE，不因此开放跨笔画焊接。
+- 单 junction 与 batch graph 回归现已真实排除一个无关笔画，再用原 issue ID 重建选中集合，验证 CONNECT / KEEP SEPARATE 决定不会丢失。
+- 新增 JunctionDecisions snapshot 输入兼容测试，以及 3D CONNECT 拒绝测试。
