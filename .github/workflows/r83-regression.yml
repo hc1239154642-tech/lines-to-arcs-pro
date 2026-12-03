@@ -95,7 +95,7 @@ jobs:
           import json, os, re
           from pathlib import Path
           name = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3"
-          manifest = json.loads(Path(f"artifacts/{name}.rbz.manifest.json").read_text(encoding="utf-8"))
+          manifest = json.loads(Path(f"artifacts/{name}.manifest.json").read_text(encoding="utf-8"))
           sha = manifest["package_sha256"]
           source = manifest["source_commit"]
           run_id = os.environ["GITHUB_RUN_ID"]
