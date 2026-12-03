@@ -197,3 +197,15 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - 明确映射边界：这是 source-stroke 级一对多关联，不声称 DXF 子段与 SU 输出 Edge 一一对应；nearest-midpoint 仅作为边级来源提示。
 - 新增 Host Acceptance：单 junction 和 batch graph handle 映射、mixed composite stroke output Edge ID、Group Recovery 上游 DXF handle 继承。
 - 源码已接通；上述 SketchUp Host Acceptance 未执行，仍 NOT_HOST_VERIFIED。
+
+
+## 15. R2 统一拓扑审核会话
+
+新增 `TopologyReviewSession`，统一 Vector Import 与已导入 Group/Component Recovery 的只读拓扑审核输入和证据格式：
+- 标准化 points/closed/source identity，统一计算 SHA-256 输入快照。
+- 水平共面输入调用原有 TopologyReview，issues 生成稳定 ID。
+- 3D 非水平共面输入明确标记 `not_applicable_3d`；异常/超限标记 `blocked`；不允许将其标记为 review PASS。
+- 支持按 issue ID 记录人工批准意图，批准不等于自动焊接。
+- 两类 Preview 共用审核摘要和 stale-input 检查；确认前后重新验证指纹。
+- PDF 导入把共享审核报告并入 topology_review_json，旧字段不覆盖。
+- 新增 Ruby 单测并加入 R83 workflow。

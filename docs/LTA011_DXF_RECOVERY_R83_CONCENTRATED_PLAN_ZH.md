@@ -366,3 +366,13 @@ flowchart TD
 
 不得将 nearest-midpoint 提示或 source-stroke 级关联宣称为严格的 DXF segment 与 ArcCurve Edge 一一映射。真正的逐段映射需要 Builder 返回 segment-to-output inventory，再单独验收。
 
+
+
+## 17. R2 统一拓扑审核会话实施
+
+1. 建立 `TopologyReviewSession`：规范化来源、坐标、闭合状态、快照指纹与 issue 稳定编号。
+2. Vector Import 与 Group/Component Recovery 共享同一只读审核会话和审核摘要。
+3. 提交前、用户确认后校验源几何指纹；变化则取消，禁止基于过期审核继续修改。
+4. 明确 3D 非水平共面输入为 not-applicable，不冒充平面审核通过。
+5. 人工批准记录独立于几何构建；未进入后续显式 NativeTopology prepare/write 前，不得产生焊接副作用。
+6. 自动回归覆盖稳定 ID、快照失效、3D 不适用、未知 ID 拒绝、空输入与异常 fail closed。

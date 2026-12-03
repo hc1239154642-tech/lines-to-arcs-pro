@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `6eab34ca0a552d6c9e70fbcbdbb10a186798ae45`
+- Current source checkpoint: `d9c60bda17c01ef82ba45dc4e4ca6be3e1b321e0`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -105,3 +105,16 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 3. Re-read `docs/LTA011_DXF_RECOVERY_R83_CONCENTRATED_PLAN_ZH.md` and `docs/LTA011_R83_EXISTING_PIPELINE_AUDIT_ZH.md`.
 4. Inspect current parser, VectorPaths, R83NativeTopology, vector_p1_command, sketchup_tool, sketchup_builder and tests before modifying.
 5. Keep one integration branch, one writer per shared file, and preserve all source/host evidence boundaries.
+
+
+## R2：统一拓扑审核会话（源码接入，待自动/宿主验收）
+
+- 新增 `TopologyReviewSession` 作为 Vector Import 与 SketchUp Group/Component Recovery 共用的只读审核契约。
+- 统一输入规范：点坐标、闭合状态、source path/handle、源 SketchUp Edge persistent_id。
+- 对水平共面输入调用现有 `TopologyReview.analyze`；为每条 issue 生成由输入 SHA-256 + 规范化 issue 内容确定的稳定 ID。
+- 明确区分 `reviewed`、`not_applicable_3d`、`blocked`、`empty`，不把 3D 不适用、异常或空输入冒充 PASS。
+- 支持按稳定 issue ID 记录人工批准意图；批准记录不直接修改几何，也不自动授权焊接。
+- Vector PDF 与 Group/Component Preview 都显示统一审核摘要；提交前与二次确认后均复核输入指纹，源几何变化则取消提交。
+- Vector Import 将共享审核报告并入原有 topology_review_json，保留既有字段。
+- 新增纯 Ruby 测试：稳定 issue ID、输入变更失效、3D 不适用状态、显式批准记录、空/无效输入 fail closed。
+- CI 已增加专门测试步骤；本次提交后的 Action 尚待 Runner 实际执行。
