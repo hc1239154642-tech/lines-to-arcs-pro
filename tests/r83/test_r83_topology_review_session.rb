@@ -345,7 +345,7 @@ class R83TopologyReviewSessionTest < Minitest::Test
   def test_3d_review_session_preserves_all_segment_pairs_for_one_vertex_issue
     records=[
       {points:[[-10.0,0.0,0.0],[0.0,0.0,0.0],[10.0,0.0,0.0]]},
-      {points:[[0.0,-10.0,0.0],[0.0,0.0,0.0],[0.0,10.0,0.0]]}
+      {points:[[0.0,-10.0,0.0],[0.0,0.0,0.0],[0.0,10.0,1.0]]}
     ]
     session=TopologyReviewSession.capture(records,source: :vector_import)
     assert_equal 1,session[:issues].length
@@ -384,7 +384,7 @@ class R83TopologyReviewSessionTest < Minitest::Test
 
   def test_spatial_endpoint_to_segment_gap_requires_keep_separate_and_never_connect
     records=[
-      {points:[[5.0,0.05,0.0],[5.0,-5.0,0.0]]},
+      {points:[[5.0,0.05,0.0],[5.0,5.0,0.0]]},
       {points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[10.0,0.0,1.0]]}
     ]
     review=TopologyReviewSession.capture(records,source: :vector_import)
