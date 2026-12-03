@@ -18,6 +18,8 @@
 
 ## 文档入口
 
+- [软件开发复盘与高效工作流（第一性原则）](docs/DEVELOPMENT_RETROSPECTIVE_AND_WORKFLOW_ZH.md)
+
 - [中文使用说明](docs/USER_GUIDE_ZH.md)
 - [R3 源码与交付物索引](docs/R3_SOURCE_AND_DELIVERY_INDEX_ZH.md)
 - [R3 测试版发布说明](docs/RELEASE_NOTES_R3_TEST_ZH.md)
