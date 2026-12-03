@@ -376,21 +376,31 @@ module LinesToArcs3
 
       unmatched=edges.dup
       max_readback=0.0
+      actual_vertices={}
+      planned_points={}
       plan.fetch(:edges).each do |part|
         a,b=part.values_at(:a,:b)
         candidates=unmatched.filter_map do |edge|
           x,y=edge.start,edge.end
           dx,dy=mm_coords(x.position),mm_coords(y.position)
           if dist(a,dx)<=POINT_EPS_MM && dist(b,dy)<=POINT_EPS_MM
-            [edge,[dist(a,dx),dist(b,dy)].max]
+            [edge,x,y,[dist(a,dx),dist(b,dy)].max]
           elsif dist(a,dy)<=POINT_EPS_MM && dist(b,dx)<=POINT_EPS_MM
-            [edge,[dist(a,dy),dist(b,dx)].max]
+            [edge,y,x,[dist(a,dy),dist(b,dx)].max]
           end
         end
         assert!(candidates.length==1,'batch planned Edge has no unique native match')
-        edge,error=candidates.first
+        edge,x,y,error=candidates.first
         unmatched.delete(edge)
         max_readback=[max_readback,error].max
+        [[a,x],[b,y]].each do |point,native_vertex|
+          assert!(!actual_vertices.key?(point) || actual_vertices[point]==native_vertex,
+                  'one planned batch point was split into multiple native Vertices')
+          assert!(!planned_points.key?(native_vertex) || planned_points[native_vertex]==point,
+                  'two distinct planned batch points were welded together')
+          actual_vertices[point]=native_vertex
+          planned_points[native_vertex]=point
+        end
       end
       assert!(unmatched.empty?,'unexpected extra Edge in batch output')
       {schema:'lta-r83-native-topology-batch-readback-v1',
