@@ -1,20 +1,21 @@
 name: R83 source regressions and TEST RBZ
 on:
   push:
-    branches: [fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
+    branches: [fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83, feature/lta011-r3-review-bridge, feature/lta011-r3-spatial-review, feature/lta011-r3-test-package]
   pull_request:
-    branches: [main, fix/r83-baseline-source-recovery]
+    branches: [main, fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   r83-regressions:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.3'
+          ruby-version: '3.2'
       - name: Syntax check exact recovered R83 Ruby source
         shell: bash
         run: |
@@ -30,19 +31,22 @@ jobs:
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_vector_paths_analytic.rb
       - name: Shared topology review session regression
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_session.rb
+      - name: 3D spatial topology review regression
+        run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_3d.rb
       - name: Collector 25-point contract regression
         run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
-      - name: Verify R83 source version, Chinese labels and icons
+      - name: Verify R83 source version, Chinese labels, icons and R3 host checklist
         run: python scripts/build_r83_test_rbz.py
-      - name: Upload beta.12 R83 L01-L08 R2 TEST package
+      - name: Upload beta.12 R83 L01-L08 R3 TEST package
         uses: actions/upload-artifact@v4
         with:
-          name: Lines-To-Arcs-beta12-R83-L01-L08-R2-ZH-TEST
+          name: Lines-To-Arcs-beta12-R83-L01-L08-R3-ZH-TEST
           path: |
             dist/*.rbz
             dist/*.sha256
             dist/*.manifest.json
             dist/BUILD-IDENTITY.json
             dist/R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb
+            dist/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md
           if-no-files-found: error
           retention-days: 30
