@@ -226,6 +226,21 @@ class R83TopologyReviewSessionTest < Minitest::Test
     ]
   end
 
+  def test_3d_review_session_preserves_all_segment_pairs_for_one_vertex_issue
+    records=[
+      {points:[[-10.0,0.0,0.0],[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[0.0,-10.0,0.0],[0.0,0.0,0.0],[0.0,10.0,0.0]]}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    assert_equal 1,session[:issues].length
+    issue=session[:issues].first
+    assert_equal 4,issue[:related_segment_pairs].length
+    assert_equal [0,1],issue[:segment_a_indices]
+    assert_equal [0,1],issue[:segment_b_indices]
+    report=TopologyReviewSession.report(session)
+    assert_equal 4,report[:issues].first[:related_segment_pairs].length
+  end
+
   def test_nonplanar_records_use_3d_review_and_never_offer_native_weld
     records=spatial_crossing_records
     session=TopologyReviewSession.capture(records,source: :group_recovery)

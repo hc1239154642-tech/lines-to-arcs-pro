@@ -78,7 +78,9 @@ module LinesToArcs3
       details=issues.first(24).map do |item|
         choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
         point=item[:point_mm] ? "，位置 #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')}" : ''
-        "#{item[:issue_id]} · #{Chinese.label(item[:type].to_sym)} · 笔画 #{item[:stroke_a]+1}/#{item[:stroke_b]+1} · 线段 #{item[:segment_a]}/#{item[:segment_b]}#{point} · #{choice}"
+        related=Array(item[:related_segment_pairs])
+        segment_note=related.length>1 ? " · 关联线段组合 #{related.length} 组" : ''
+        "#{item[:issue_id]} · #{Chinese.label(item[:type].to_sym)} · 笔画 #{item[:stroke_a]+1}/#{item[:stroke_b]+1} · 线段 #{item[:segment_a]}/#{item[:segment_b]}#{segment_note}#{point} · #{choice}"
       end
       UI.messagebox("#{TopologyReviewSession.summary(@topology_session)}\n#{details.join("\n")}#{issues.length>24 ? "\n其余 #{issues.length-24} 项使用 N/P 逐项查看。" : ''}")
     end

@@ -82,6 +82,9 @@ module LinesToArcs3
             segment_a:issue[:segment_a],segment_b:issue[:segment_b],
             endpoint_a:issue[:endpoint_a],endpoint_b:issue[:endpoint_b],
             parameter_a:issue[:parameter_a],parameter_b:issue[:parameter_b],
+            segment_a_indices:issue[:segment_a_indices],
+            segment_b_indices:issue[:segment_b_indices],
+            related_segment_pairs:issue[:related_segment_pairs],
             point_mm:issue[:point_mm],distance_mm:issue[:distance_mm]}
           pair=[
             [stroke_ids.fetch(a),issue[:segment_a],issue[:endpoint_a],issue[:parameter_a]],

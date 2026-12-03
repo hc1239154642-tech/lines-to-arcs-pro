@@ -196,3 +196,10 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 新增 3D 接触去重：按问题类型、来源笔画对和 3D 接触位置聚合，同时保留所有关联线段组合，避免丢失证据。
 - 新增两项针对双内部顶点交叉和内部顶点 T 接触的最小回归案例。
 - 本轮尚未执行 Ruby Runner；不核销为通过。
+
+
+### R3.2｜3D 重复接触证据贯通到审核界面
+- 统一审核会话此前只保留首个 segment_a/segment_b，虽然 3D 分析已聚合所有关联线段组合，界面与 JSON 审核报告仍会丢失其余证据。
+- 现将 segment_a_indices、segment_b_indices、related_segment_pairs 纳入稳定审核记录与报告。
+- SketchUp 已导入群组恢复、矢量 P1 审核详情均显示关联线段组合数量。
+- 新增审核会话回读测试，确认四组来源线段组合能从 3D 分析一直保留到最终审核报告。

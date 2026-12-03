@@ -256,7 +256,9 @@ module LinesToArcs3
         details=@junctions.all.first(24).map do |i|
           spatial=Array(@topology_session[:issues]).find { |item| item[:issue_id].to_s==i[:issue_id].to_s }
           point=spatial && spatial[:point_mm].is_a?(Array) ? "，位置 #{spatial[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
-          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}#{point}：#{Chinese.label(i[:choice])}"
+          related=Array(spatial && spatial[:related_segment_pairs])
+          segment_note=related.length>1 ? "，关联线段组合 #{related.length} 组" : ''
+          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}#{segment_note}#{point}：#{Chinese.label(i[:choice])}"
         end
         action_note=@topology_session[:status]==:reviewed_3d ?
           '三维空间拓扑只允许保持分离，不提供连接操作。' :
