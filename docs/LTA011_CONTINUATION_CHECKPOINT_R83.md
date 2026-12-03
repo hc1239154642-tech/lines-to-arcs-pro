@@ -5,7 +5,8 @@
 - Product baseline: `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
-- Current branch HEAD at checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
+- Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
+- Current source checkpoint: `3881d3c71448d989be395b8dcaacd8244c2323cb`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -28,11 +29,22 @@
 - Creates one isolated group in the parent import transaction; verifies every junction's shared Vertex/degree, every planned Edge and endpoint-to-Vertex mapping.
 - Host Vertex/Face/transaction behavior remains NOT_HOST_VERIFIED.
 
-### C. Selected imported Group/Component curve recovery
+### C. Mixed analytic LINE + ARC composite preservation
+- Added `analytic_line_fit` and `analytic_composite_fit` to R83 VectorPaths.
+- A DXF LWPOLYLINE containing line and circular Bulge segments now becomes a native composite result with ordered `:line` / `:arc` children; it does not flatten the circular segments and ask HybridEngine to rediscover them.
+- Consecutive arc segments on the same circle/direction are coalesced; distinct circles or direction changes become separate native arc children.
+- Every segment is checked for continuity, circle parameters, endpoint radii and closure; malformed/disconnected paths fail closed.
+- The existing Builder composite path creates native line and ArcCurve children under the same parent transaction; the existing 0.10 mm per-child error gate remains in force.
+- If the user explicitly chooses sampled-Edge fallback, the preview chord bound is charged back to the total 0.10 mm budget for both single analytic circles and mixed composites.
+- Added Ruby tests for line+arc, multiple analytic arc runs and disconnected mixed paths; added an actual ezdxf-generated mixed LWPOLYLINE fixture asserting segment order, Bulge and source handle.
+
+### D. Selected imported Group/Component curve recovery
 - Added Loader menu/toolbar entry `恢复已导入群组曲线`, reusing the existing convert icon.
 - Added `Commands.preview_imported_groups`; ordinary Edge conversion and Group/Component recovery are separate explicit actions.
 - Both paths reuse `preview_collected`, `PreviewTool`, the collector and `replace_batch_transactionally`.
 - The selected Group/Component remains intact; geometry is transformed to world coordinates for fitting and inverse-transformed back into its original Entities context for construction.
+- Builder snapshots each source Edge `persistent_id` before deletion and writes `lta-r83-sketchup-provenance-v1` metadata to every output Edge: full source Edge ID set, selected Group/Component path IDs, transform matrix, coordinate frame, geometry kind, and a clearly labelled nearest-midpoint source hint (not claimed as exact one-to-one mapping).
+- Host acceptance now asserts the source Edge ID set and source Group ID are preserved in output provenance.
 - Preview tracks the original container identity; successful commit reselects the original Group/Component instead of trying to select nested Edges from model root.
 - Mutation guard now checks full active_path + nested Group/Component path, protecting shared/live/procedural ComponentDefinitions even when the immediate Entities parent is a nested Group.
 - Added SketchUp 2026 host acceptance cases for Group-contained 64-Edge arc recovery, ArcCurve readback, Group transform/attribute preservation and nested shared ComponentDefinition refusal.
@@ -48,6 +60,8 @@
 - Local isolated Ruby analytic arc/circle logic fixture: PASS for CCW arc, clockwise arc, full circle, endpoint and normal.
 - Local isolated Ruby batch graph logic fixture: PASS for two crossings on one source stroke and refusal of unapproved included-stroke contact.
 - Ruby syntax checks of analytic tests, Group Recovery preview snippet, path guard and host acceptance additions: PASS.
+- Added mixed DXF composite and SketchUp persistent-ID provenance test cases; these have not been executed in the complete repository/SketchUp host.
+- GitHub Actions on current source checkpoints `0d6c4e0a9ecf8f7dc399f543913bcac9cb38a10e` and `3881d3c71448d989be395b8dcaacd8244c2323cb` repeatedly completed in 1–3 seconds with `runner_id=0`, empty `runner_name`, and `steps=[]`; a retry also returned immediate runner allocation failure for the R83 job. Classification remains RUNNER_NOT_STARTED / NOT_RUN, not source test failure and not PASS.
 - These are isolated copied-logic/syntax checks, not execution of the complete repository test files.
 
 ## CI evidence and limits
@@ -70,10 +84,10 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 
 ## Next safe tasks
 1. Unify Group Recovery and vector import around one topology review contract without changing the current user-facing entry or weakening the collector protections.
-2. Add exact source-handle ↔ SketchUp persistent_id provenance.
-3. Expand analytic preservation to mixed line+arc composite strokes without losing segment boundaries; retain old schema and Hybrid fallback.
+2. Complete provenance bridge from DXF entity handle → imported SketchUp Edge persistent_id → recovered output Edge persistent_id; current Group/Edge recovery records the SketchUp-side IDs, DXF-side mapping still needs an end-to-end fixture.
+3. Unify Group Recovery and vector import around one topology review contract, without weakening shared-definition protection or silently connecting branch/crossing contacts.
 4. Run full Ruby/Python regression when runner service is available; if CI remains unavailable, use a controlled local checkout/runtime and retain command output.
-5. Execute SketchUp 2026 host acceptance for selected Group/Component recovery, shared-definition refusal, ArcCurve readback, Undo/Redo and save/reopen.
+5. Execute SketchUp 2026 host acceptance for selected Group/Component recovery, shared-definition refusal, ArcCurve readback, provenance, Undo/Redo and save/reopen.
 6. SketchUp host verification remains a hard release gate.
 
 ## Recovery / resume

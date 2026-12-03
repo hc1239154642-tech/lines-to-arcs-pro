@@ -328,3 +328,13 @@ flowchart TD
 - Builder 的 mutation guard 新增完整 instance path 检查，保护 nested Group 所属的共享/实时/程序化 ComponentDefinition。
 - SketchUp 2026 Host Acceptance 新增：Group 内 64 Edge 圆弧恢复、ArcCurve 回读、Group transform/属性保持、嵌套共享 ComponentDefinition 拒绝。
 - 所有以上功能目前 SOURCE_PRESENT；真实 SketchUp 2026 HOST_VERIFIED 仍 NOT_RUN。
+
+
+## 13. R1 后续增量：混合线弧多段线与来源追溯
+
+- 混合 LWPOLYLINE 的 LINE 与 circular Bulge 段按原顺序保留为 native composite；圆弧不再无条件离散后 Hybrid 重拟合。
+- 多圆弧 run 按圆心/半径/方向连续性分组；每段独立证书，整体 composite 使用最大子段误差界；任何不连续/非法参数均拒绝。
+- sampled-Edge fallback 必须把 preview chord bound 重新计入 0.10 mm 总误差预算。
+- Group/Component/Edge Recovery 输出写入来源 Edge persistent_id 集、实例路径 ID、变换矩阵和映射方式；nearest-midpoint 明确标注为提示。
+- 新增真实 DXF 混合 polyline 与 Ruby composite 单测，以及 SketchUp 2026 Host Acceptance 来源追溯断言。
+- 以上源码和测试夹具已提交；完整 Python/Ruby 测试、宿主实测仍 NOT_RUN。

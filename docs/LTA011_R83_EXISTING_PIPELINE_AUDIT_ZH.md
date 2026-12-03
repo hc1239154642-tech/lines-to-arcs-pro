@@ -151,3 +151,14 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - 提交后重新选择原 Group/Component，避免在根编辑上下文中错误选择嵌套 Edge。
 - 新增 Host Acceptance 用例，但宿主尚未执行，状态 SOURCE_PRESENT / NOT_HOST_VERIFIED。
 - 该功能当前处理可识别的 Edge 曲线链；复杂拓扑连接、T/X 交叉、分支和面边界仍由 Collector 保护，不自动焊接。
+
+
+## 11. R1 后续增量：混合多段线与 SketchUp 来源追溯
+
+- 新增 `analytic_line_fit` / `analytic_composite_fit`：含 LINE + Bulge ARC 的 DXF 多段线路径按顺序输出原生 line/arc composite，不再把整条路径采样后统一 Hybrid 重拟合。
+- 同圆同向的相邻圆弧段合并为一个 ArcCurve 候选；不同圆或方向变化分段输出；不连续、半径/圆心不一致和闭合不成立时拒绝。
+- Builder 对 composite 子段分别执行现有 0.10 mm 误差预算和原生构建。
+- 新增 Python 实际 DXF LWPOLYLINE 混合直线/Bulge 测试及 Ruby composite 逻辑测试。
+- SketchUp Builder 在源 Edge 删除前保存 `persistent_id`，为输出 Edge 写入 `lta-r83-sketchup-provenance-v1`：完整源 Edge ID 列表、Group/Component 路径 ID、变换矩阵、坐标框架、几何类型和最近中点来源提示。最近中点仅为提示，不宣称精确一对一映射。
+- Host Acceptance 新增来源 Edge ID 集和 Group ID 回读断言；宿主未执行，仍 NOT_HOST_VERIFIED。
+
