@@ -1,0 +1,50 @@
+# Lines To Arcs 3.0｜R3 候选版本说明（TEST ONLY）
+
+## 版本标识
+
+- 产品基线：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
+- 集成批次：`LTA-011 R3`
+- 内部构建版本：`3.0.0-beta.12-r8-test.9`
+- 安装包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
+- 源码提交：`2005d2a6a5882ab1a3868b3a85f9345ec61d2365`
+- 制品提交：`dd64817aed51151909c76ba8a5922b443f8a5782`
+- SHA-256：`04b3d50e8f340f0a327fc152188b38a5e863cb5f82da5bde56995a2ee4aa627a`
+
+**发布级别：TEST ONLY。本文是候选构建说明，不是 Stable 正式发布公告。**
+
+## 本轮集成内容
+
+1. DXF LINE、ARC、CIRCLE、LWPOLYLINE Bulge 原始语义与来源信息保留。
+2. 混合 LINE + ARC 复合拟合及原生曲线输出流程。
+3. 多连接点拓扑图、稳定 Issue ID、CONNECT / KEEP SEPARATE 人工决定和快照失效门禁。
+4. 2D / 3D 空间拓扑只读分类、数值阈值和复杂度保护。
+5. Group / Component Recovery 的实例路径、变换、共享定义保护与事务回滚。
+6. DXF Entity Handle → 导入 Edge persistent_id → 恢复输出 Edge persistent_id 的来源追溯链。
+7. 中文界面、工具栏图标、构建身份及 SketchUp 2026 宿主验收脚本。
+
+## 已核验的制品项目
+
+- RBZ 共 52 个 ZIP 条目。
+- 已对读取到的每个本地 ZIP 条目执行 CRC32 核验，未发现条目 CRC 错误。
+- 已从 GitHub 保存的 RBZ 字节重新计算 SHA-256，并同步修正校验文件与 Manifest。
+- 制品结构核验不等于功能验收，也不等于 GitHub Actions 回归通过。
+
+## 未关闭的正式发布门禁
+
+| 门禁 | 当前状态 |
+|---|---|
+| GitHub Actions 完整回归 | NOT PASS；最近运行失败且无可核验步骤 |
+| SketchUp 2026 Windows / Ruby 3.2 安装加载 | NOT RUN |
+| 原生 ArcCurve / Circle / Vertex 回读 | NOT RUN |
+| 2D / 3D 拓扑人工决策与连接安全 | NOT RUN |
+| Group / Component 变换与共享定义保护 | NOT RUN |
+| 事务故障注入、完整回滚 | NOT RUN |
+| Undo / Redo | NOT RUN |
+| 保存 SKP、关闭并重新打开、属性回读 | NOT RUN |
+| 独立复审 | NOT CLOSED |
+
+未执行项必须保留 NOT RUN；失败项不得通过改写测试标准核销。只有完成全部正式发布门禁，才可将版本升级为 Stable 并创建正式 Release。
+
+## 实机验收入口
+
+执行 [R3 第一轮 SketchUp 2026 实机测试清单](LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md)。请使用独立测试模型，保存输入文件 SHA-256、操作步骤、实体检查结果、Ruby Console 输出、截图及缺陷最小复现案例。
