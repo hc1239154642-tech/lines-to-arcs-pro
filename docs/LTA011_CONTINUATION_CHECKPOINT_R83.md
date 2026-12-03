@@ -283,6 +283,8 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - Group Recovery 的来源句柄索引改为随源 Edge 快照一次性聚合，避免按 handle × source Edge 重复解析 JSON 的 O(n²) 扫描；段映射仍按 source document SHA-256 + handle + type + segment index 去重。
 
 ### CI 执行状态补记
-- 当前集成提交：9e6582e34e3391ddd561c420a4a9fa2f92fd0985；PR #8 仍为 Draft。
+- 当前集成提交：74840bfe55e71332bfe1a4e8b6a810bf02d89497；PR #8 仍为 Draft。
 - Actions push / PR 作业记录存在，但 job step 数为 0，日志 Blob 与 artifacts 均不存在；不能把该状态当成源码测试失败，也不能当成测试通过。
 - 已对 PR workflow 进行一次失败作业重跑，重跑后仍无可读步骤/制品。CI 执行层恢复前，Ruby/Python 回归和 RBZ 构建保持 NOT RUN。
+
+- 最新 push / PR 执行记录：47055530057、47055530125、47055537020、47055537023。四组 workflow job 均无 step 记录；最新 R83 run 47055537020 无 artifacts，日志 Blob 不存在。结论仍是 CI 执行层未进入测试步骤，不可据此核销源码测试。

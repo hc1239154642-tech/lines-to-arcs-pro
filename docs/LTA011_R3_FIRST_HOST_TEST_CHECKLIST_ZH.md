@@ -197,3 +197,5 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] 最近来源 Edge 仅作为 hint；输出 Edge persistent_id 必须与实际 SketchUp Edge persistent_id 一致。
 
 - [ ] GitHub Actions 作业必须产生实际步骤记录、日志与测试报告；空步骤/无日志作业不得计作 PASS。
+
+- [ ] 当前验收基线提交为 74840bfe55e71332bfe1a4e8b6a810bf02d89497；CI 作业必须产生实际步骤、日志及制品后，才允许核销源码回归与 RBZ 构建。
