@@ -244,3 +244,26 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 
 ### 17.4 审计结论
 R3 的源码接线和测试用例已进入统一集成分支，但仍处于 `SOURCE_INTEGRATED / EXECUTION_BLOCKED`。本轮不能核销为质量验收通过。第一轮实机测试的前置条件是获得真实构建、身份校验完整的 R3 TEST RBZ。
+
+
+## 18. R3 第二轮数值边界审查
+
+### 发现
+- 2D 线段拓扑曾把毫米距离阈值复用于无量纲相交参数和夹角判断；超长、近乎平行的线段可能漏掉真实内部交叉。
+- 3D 最近线段使用 `aa*cc-bb*bb` 求角度分母；长近平行线段会因两个大数相减产生精度损失。
+- 近乎平行的共线判定只检查第二条线段的起点，起点共线而远端偏离时可能误判共线重叠。
+
+### 修复
+- 2D 引入独立 `PARAM_EPS`，毫米距离仍由 `EPS` 控制。
+- 3D 最近线段分母改为直接叉积平方 `|u×v|²`，并对非有限数值 fail closed。
+- 2D/3D 共线重叠都检查被测线段两端到参考直线的距离。
+- 新增超大坐标、近乎平行、内部交叉和远端偏离测试。
+
+### 静态一致性核对
+- 对 R83 loader、2D/3D kernel、session、decision gate、native topology、两种 UI、中文标签、构建脚本、CI 和测试清单执行 18 项静态接口核对：18/18 源码标记匹配。
+- 此检查未执行 Ruby/Python 解释器，不能替代 CI 和实机测试。
+
+### 执行状态
+- 最新 GitHub Actions：R83 job、Python job、Ruby parse job 均 `runner_id=0`、空 runner、零 steps。
+- 分类仍为 `RUNNER_NOT_STARTED / NOT_RUN`。
+- 没有 RBZ、SHA-256、manifest 或 BUILD-IDENTITY 产物。

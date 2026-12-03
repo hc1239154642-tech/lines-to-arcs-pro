@@ -8,7 +8,7 @@
 
 - **唯一产品基线**：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`。
 - **集成分支**：`feature/lta011-dxf-recovery-r83`。
-- **当前源码检查点**：`a955f983a4416bdc0836db9ddcbbdedd2d876c97`。
+- **当前源码检查点**：`039c3081c12f4c77701434f2b48af65392f55434`。
 - **PR #8**：Draft / TEST-only。
 - R3 的 2D/3D 拓扑审核、人工决定、空间分类、批量连接门禁、TEST 包构建脚本和实机清单已进入集成分支。
 - **本轮 R3 RBZ 尚未构建**。GitHub Actions jobs 在 Runner 分配前结束（`runner_id=0`、`steps=[]`），完整自动回归未执行。

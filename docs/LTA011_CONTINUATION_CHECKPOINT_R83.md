@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `a955f983a4416bdc0836db9ddcbbdedd2d876c97`
+- Current source checkpoint: `039c3081c12f4c77701434f2b48af65392f55434`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -178,3 +178,13 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 3. 校验 RBZ、SHA-256、manifest、Build Identity 和安装清单一一对应。
 4. 提供第一轮真实安装包，开始 SketchUp 2026 实机测试。
 5. 按第一轮失败案例继续整改；不把实机测试中的 FAIL/NOT RUN 核销。
+
+
+### R3 数值审查追加（2026-12-03）
+- 2D 拓扑将无量纲参数容差 `PARAM_EPS` 与毫米距离容差 `EPS` 分离；线段相交分母、端点参数边界不再复用长度容差。
+- 2D 近乎平行线段检查两端点到参考直线的距离，避免长线段起点共线、远端已偏离却被误判为共线重叠。
+- 3D 最近线段分母改用 `|u×v|²` 直接计算，避免 `aa*cc-dot(u,v)^2` 对近乎平行长线段发生灾难性相消。
+- 3D 共线重叠同样检查被测线段两个端点，且方向容差与距离容差分离。
+- 新增大尺度近乎平行但实际相交的 2D/3D 样例，以及长距离偏离不能冒充共线重叠的样例。
+- RBZ 构建器新增全部 2D/3D 拓扑分类中文标签门禁；实机清单同步增加数值和图外未审核接触测试。
+- 本次对当前源码执行了 18 项静态接口/契约存在性核对，18 项均匹配。此结果仅为静态一致性检查，不是 Ruby/Python 执行通过。
