@@ -42,6 +42,8 @@
 
 ## 文档
 
+- `docs/DEVELOPMENT_RETROSPECTIVE_AND_WORKFLOW_ZH.md`：基于项目历史聊天、开发决策和验收记录的开发复盘及通用/专属规则划分。
+
 - `README.md`：项目入口、构建身份、下载与状态。
 - `docs/USER_GUIDE_ZH.md`：中文安装和操作说明。
 - `docs/RELEASE_NOTES_R3_TEST_ZH.md`：R3 测试版变更及发布门禁。
