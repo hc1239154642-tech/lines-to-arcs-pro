@@ -635,6 +635,17 @@ module LinesToArcs3
         if nearest && nearest[:persistent_id]
           edge.set_attribute(dict,'nearest_source_edge_persistent_id',Integer(nearest[:persistent_id]))
         end
+        review_json=record[:topology_review_session_json]
+        if review_json
+          review_dict='LinesToArcs3 TopologyReview'
+          decisions_json=record[:topology_review_decisions_json] || '[]'
+          edge.set_attribute(review_dict,'schema','lta-r3-topology-review-v1')
+          edge.set_attribute(review_dict,'session_json',review_json)
+          edge.set_attribute(review_dict,'decisions_json',decisions_json)
+          raise 'topology review metadata readback mismatch' unless
+            edge.get_attribute(review_dict,'session_json')==review_json &&
+            edge.get_attribute(review_dict,'decisions_json')==decisions_json
+        end
       end
       true
     end

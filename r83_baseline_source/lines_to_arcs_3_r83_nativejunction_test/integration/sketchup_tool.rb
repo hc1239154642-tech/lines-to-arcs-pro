@@ -26,6 +26,12 @@ module LinesToArcs3
       end
       @topology_session = TopologyReviewSession.capture(@topology_session_records,
         source:@group_recovery ? :imported_group_recovery : :selected_edge_recovery)
+      unless @topology_session[:complete] && [:reviewed,:reviewed_3d].include?(@topology_session[:status])
+        raise "topology review blocked: #{@topology_session[:detail] || @topology_session[:status]}"
+      end
+      @topology_decisions={}
+      @topology_decision_history=[]
+      @topology_issue_cursor=1
       @selected_edge_ids = @selection_entities.map { |entity| GeometryIntegrity.identity(entity) }.sort
       grouped = candidates.group_by { |c| c[:entities] }
       @integrity_snapshots = grouped.to_h do |entities, records|
@@ -49,8 +55,55 @@ module LinesToArcs3
 
     def activate
       prepare_preview_visuals
-      Sketchup.status_text = "#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。红叉标记疑点。单击或按 Enter 确认，Esc 取消。"
+      refresh_topology_status
       @model.active_view.invalidate
+    end
+
+    def refresh_topology_status
+      issues=Array(@topology_session[:issues])
+      if issues.empty?
+        review_note=TopologyReviewSession.summary(@topology_session)
+      else
+        item=issues.fetch([@topology_issue_cursor-1,issues.length-1].min)
+        choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
+        review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{item[:type]} · #{choice}"
+      end
+      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · N/P 切换问题，T 查看，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
+    end
+
+    def inspect_topology_issues
+      issues=Array(@topology_session[:issues])
+      return UI.messagebox(TopologyReviewSession.summary(@topology_session)) if issues.empty?
+      details=issues.first(24).map do |item|
+        choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
+        point=item[:point_mm] ? "，位置 #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')}" : ''
+        "#{item[:issue_id]} · #{item[:type]} · 笔画 #{item[:stroke_a]+1}/#{item[:stroke_b]+1} · 线段 #{item[:segment_a]}/#{item[:segment_b]}#{point} · #{choice}"
+      end
+      UI.messagebox("#{TopologyReviewSession.summary(@topology_session)}\n#{details.join("\n")}#{issues.length>24 ? "\n其余 #{issues.length-24} 项使用 N/P 逐项查看。" : ''}")
+    end
+
+    def keep_current_topology_issue_separate
+      issues=Array(@topology_session[:issues])
+      return false if issues.empty?
+      item=issues.fetch(@topology_issue_cursor-1)
+      id=item[:issue_id].to_s
+      @topology_decision_history << @topology_decisions.dup
+      @topology_decisions[id]='keep_separate'
+      VectorDiagnostics.mark('topology_issue_decision',issue_id:id,decision:'keep_separate')
+      true
+    end
+
+    def undo_topology_issue_decision
+      return false if @topology_decision_history.empty?
+      @topology_decisions=@topology_decision_history.pop
+      VectorDiagnostics.mark('topology_issue_decision_undo')
+      true
+    end
+
+    def unresolved_topology_issues
+      Array(@topology_session[:issues]).reject do |item|
+        @topology_decisions[item[:issue_id].to_s]=='keep_separate'
+      end
     end
 
     def draw(view)
@@ -102,16 +155,32 @@ module LinesToArcs3
       commit
     end
 
-    def onKeyDown(key, _repeat, _flags, _view)
-      if key == 13 || key == 10
+    def onKeyDown(key, _repeat, _flags, view)
+      case key
+      when 78,110 # N: next topology issue
+        count=Array(@topology_session[:issues]).length
+        @topology_issue_cursor=@topology_issue_cursor>=count ? 1 : @topology_issue_cursor+1 if count>0
+      when 80,112 # P: previous topology issue
+        count=Array(@topology_session[:issues]).length
+        @topology_issue_cursor=@topology_issue_cursor<=1 ? count : @topology_issue_cursor-1 if count>0
+      when 84,116 # T: inspect topology evidence
+        inspect_topology_issues
+      when 75,107 # K: keep current issue separate
+        if keep_current_topology_issue_separate
+          UI.messagebox('已记录保持分离；没有修改几何或创建连接。')
+        end
+      when 66,98 # B: undo last issue decision
+        undo_topology_issue_decision
+      when 13,10
         commit
-        true
-      elsif key == 27
+      when 27
         cancel
-        true
       else
-        false
+        return false
       end
+      refresh_topology_status
+      view.invalidate if view.respond_to?(:invalidate)
+      true
     end
 
     def onCancel(_reason, _view)
@@ -127,6 +196,11 @@ module LinesToArcs3
 
     def commit
       return if @finished
+      unresolved=unresolved_topology_issues
+      unless unresolved.empty?
+        UI.messagebox("拓扑关系尚未逐项审核：#{unresolved.length} 项未处理。\n请使用 N/P 切换，K 明确保持分离，T 查看详情，B 撤销。\n此恢复入口不提供跨笔画自动焊接。")
+        return false
+      end
       unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path
         UI.messagebox('模型或编辑环境已变化，转换已取消。')
         return cancel
@@ -155,7 +229,7 @@ module LinesToArcs3
       answer = UI.messagebox("#{mode_label}：转换 #{@candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
         "几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
-        "#{scope_note}\n#{TopologyReviewSession.summary(@topology_session)}", MB_YESNO)
+        "#{scope_note}\n#{TopologyReviewSession.summary(@topology_session)}\n已逐项确认保持分离：#{@topology_decisions.length} 项；此入口不执行跨笔画焊接。", MB_YESNO)
       return cancel unless answer == IDYES
       # Check again after modal confirmation; the model/edit path might change
       # through another extension before the operation begins.
@@ -175,6 +249,17 @@ module LinesToArcs3
       end
       @finished = true
       begin
+        review_json=JSON.generate(TopologyReviewSession.report(@topology_session))
+        decisions_json=JSON.generate({
+          schema:'lta-r3-topology-human-decisions-v1',
+          decisions:@topology_decisions.map { |issue_id,decision|
+            {issue_id:issue_id,decision:decision,actor:'SketchUp user',geometry_changed:false}
+          }
+        })
+        @candidates.each do |candidate|
+          candidate[:topology_review_session_json]=review_json
+          candidate[:topology_review_decisions_json]=decisions_json
+        end
         created = SketchUpBuilder.replace_batch_transactionally(@model, @candidates, tolerance_mm: @tolerance_mm, expected_integrity: @integrity_snapshots)
         @model.selection.clear
         if @group_recovery
