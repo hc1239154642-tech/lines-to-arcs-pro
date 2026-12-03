@@ -622,6 +622,8 @@ module LinesToArcs3
           (edge.start.position.y+edge.end.position.y)*0.5,
           (edge.start.position.z+edge.end.position.z)*0.5)
         nearest=snapshots.min_by { |item| item[:midpoint].distance(midpoint) }
+        prior_schema=edge.get_attribute(dict,'schema')
+        edge.set_attribute(dict,'upstream_schema',prior_schema) if prior_schema && prior_schema!='lta-r83-sketchup-provenance-v1'
         edge.set_attribute(dict,'schema','lta-r83-sketchup-provenance-v1')
         edge.set_attribute(dict,'source_edge_persistent_ids_json',JSON.generate(source_ids))
         edge.set_attribute(dict,'source_edge_count',source_ids.length)

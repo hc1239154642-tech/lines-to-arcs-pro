@@ -192,6 +192,10 @@ module LTA_R83_HostAcceptance
         Geom::Point3d.new(1000.0*Math.cos(b).mm,1000.0*Math.sin(b).mm,0))
     end
     source_edges.first.set_attribute('LTA R83 Acceptance','group_recovery_probe','preserve')
+    source_edges.each_with_index do |edge,index|
+      edge.set_attribute('LinesToArcs3 Provenance','schema','lta-r83-vector-provenance-v1')
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_handles_json',JSON.generate(["DXF-GROUP-#{index+1}"]))
+    end
     source_persistent_ids=source_edges.map(&:persistent_id).sort
     group_persistent_id=group.persistent_id
     collected=LinesToArcs3::SketchUpCollector.collect_selection([group],model:model)
@@ -222,6 +226,11 @@ module LTA_R83_HostAcceptance
       path_ids=JSON.parse(provenance['source_container_path_persistent_ids_json'].to_s)
       assert!(path_ids.include?(group_persistent_id),
               'Group recovery provenance omitted the source Group persistent_id')
+      assert!(provenance['upstream_schema']=='lta-r83-vector-provenance-v1',
+              'Group recovery did not retain the upstream DXF/vector provenance schema')
+      upstream_handles=JSON.parse(provenance['source_entity_handles_json'].to_s)
+      assert!(!upstream_handles.empty? && upstream_handles.all? { |handle| handle.start_with?('DXF-GROUP-') },
+              'Group recovery lost upstream DXF entity handles')
       assert!(provenance['source_mapping_method']=='nearest_source_edge_midpoint_hint',
               'source-to-output mapping was not labelled as a hint')
     end
@@ -255,15 +264,27 @@ module LTA_R83_HostAcceptance
     }
     calibration=LinesToArcs3::VectorPaths.calibration(
       payload,mode: :source_unit_mm,source_unit:'mm')
-    fit=LinesToArcs3::VectorPaths.fit_strokes(payload,calibration).first.fetch(:fit)
+    record=LinesToArcs3::VectorPaths.fit_strokes(payload,calibration).first
+    fit=record.fetch(:fit)
     assert!(fit[:accepted] && fit[:model_type]==:composite,
             "mixed DXF path did not retain native composite semantics: #{fit.inspect}")
     group=model.active_entities.add_group
+    stroke=group.entities.add_group
     edges=LinesToArcs3::SketchUpBuilder.create(
-      group.entities,fit,tolerance_mm:0.10,transform:group.transformation)
+      stroke.entities,fit,tolerance_mm:0.10,transform:stroke.transformation)
     validator=LinesToArcs3::VectorPDFPreviewTool.allocate
     assert!(validator.send(:assert_native_result!,edges,fit),
             'final vector import native-result validator rejected mixed composite')
+    provenance=validator.send(:write_stroke_provenance!,stroke,edges,record)
+    assert!(provenance[:source_entity_handles]==['40'],
+            'DXF source handle was not retained on the imported stroke')
+    expected_ids=edges.map(&:persistent_id).sort
+    stored_ids=JSON.parse(stroke.get_attribute('LinesToArcs3 VectorImport','output_edge_persistent_ids_json').to_s).sort
+    assert!(stored_ids==expected_ids,
+            'DXF source stroke was not mapped to its output Edge persistent_ids')
+    assert!(edges.all? do |edge|
+      edge.get_attribute('LinesToArcs3 Provenance','schema')=='lta-r83-vector-provenance-v1'
+    end,'imported Edge did not retain DXF source provenance')
     arc_curves=edges.filter_map { |edge| edge.curve if edge.respond_to?(:curve) }.uniq
       .select { |curve| curve.is_a?(Sketchup::ArcCurve) }
     assert!(arc_curves.length==1,'mixed DXF composite did not produce exactly one native ArcCurve')
