@@ -338,3 +338,11 @@ flowchart TD
 - Group/Component/Edge Recovery 输出写入来源 Edge persistent_id 集、实例路径 ID、变换矩阵和映射方式；nearest-midpoint 明确标注为提示。
 - 新增真实 DXF 混合 polyline 与 Ruby composite 单测，以及 SketchUp 2026 Host Acceptance 来源追溯断言。
 - 以上源码和测试夹具已提交；完整 Python/Ruby 测试、宿主实测仍 NOT_RUN。
+
+
+## 14. R1 Composite 下游验收一致性修复
+
+- Builder 原本支持 `:composite`，但 VectorPDFPreviewTool 的最终 native-result gate 不支持，形成提交阶段阻断。
+- 现在 Composite 最终验收检查输出 Edge 有效、ArcCurve 数量与子段一致、每条直线端点唯一回读。
+- 导入确认 UI 对 Composite 内部的直线/圆弧逐段计数，不再把复合路径误报为源折线 fallback。
+- 新增 SketchUp 2026 Host Acceptance 覆盖 VectorPaths → Builder → 最终验收器的完整混合路径；该用例尚未在 SketchUp 实机执行。

@@ -162,3 +162,17 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - SketchUp Builder 在源 Edge 删除前保存 `persistent_id`，为输出 Edge 写入 `lta-r83-sketchup-provenance-v1`：完整源 Edge ID 列表、Group/Component 路径 ID、变换矩阵、坐标框架、几何类型和最近中点来源提示。最近中点仅为提示，不宣称精确一对一映射。
 - Host Acceptance 新增来源 Edge ID 集和 Group ID 回读断言；宿主未执行，仍 NOT_HOST_VERIFIED。
 
+
+
+## 12. R1 混合 Composite 最终门禁修复
+
+发现并修复一个上下游接口不一致：R83 Builder 已可构建 `:composite`，但 `VectorPDFPreviewTool#assert_native_result!` 仍只接受 `:line` / `:arc` / `:closed_circle`，会在 Composite 创建后拒绝提交。
+
+修复内容：
+- Composite 最终验收检查全部输出 Edge 有效。
+- ArcCurve 数量必须等于 Composite 中 ARC/CIRCLE 子段数。
+- 每个 LINE 子段必须能唯一匹配一个输出 Edge 的两个端点。
+- 导入确认统计按 Composite 子段统计圆弧与直线，失败/源折线数按未接受路径统计。
+- 新增 SketchUp 2026 Host Acceptance：VectorPaths 解析混合 LINE+ARC，Builder 创建原生输出，再执行最终导入验收器。
+
+当前状态：源码和 Host Acceptance 测试已提交；SketchUp 实机未执行，HOST_NOT_VERIFIED。

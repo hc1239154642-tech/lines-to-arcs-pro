@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `3881d3c71448d989be395b8dcaacd8244c2323cb`
+- Current source checkpoint: `3def827ca423ca8a432ce3442dac0f1695f39866`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -37,6 +37,8 @@
 - The existing Builder composite path creates native line and ArcCurve children under the same parent transaction; the existing 0.10 mm per-child error gate remains in force.
 - If the user explicitly chooses sampled-Edge fallback, the preview chord bound is charged back to the total 0.10 mm budget for both single analytic circles and mixed composites.
 - Added Ruby tests for line+arc, multiple analytic arc runs and disconnected mixed paths; added an actual ezdxf-generated mixed LWPOLYLINE fixture asserting segment order, Bulge and source handle.
+- Fixed the downstream `VectorPDFPreviewTool#assert_native_result!` gate, which previously rejected `:composite` after the Builder had created it. The final gate now verifies all output Edges are valid, the number of native ArcCurves equals the analytic arc child count, and every analytic line child has exactly one matching output Edge.
+- Updated the import confirmation summary to count ARC/CIRCLE and LINE children inside composites rather than misreporting composite paths as fallback.
 
 ### D. Selected imported Group/Component curve recovery
 - Added Loader menu/toolbar entry `恢复已导入群组曲线`, reusing the existing convert icon.
@@ -45,6 +47,7 @@
 - The selected Group/Component remains intact; geometry is transformed to world coordinates for fitting and inverse-transformed back into its original Entities context for construction.
 - Builder snapshots each source Edge `persistent_id` before deletion and writes `lta-r83-sketchup-provenance-v1` metadata to every output Edge: full source Edge ID set, selected Group/Component path IDs, transform matrix, coordinate frame, geometry kind, and a clearly labelled nearest-midpoint source hint (not claimed as exact one-to-one mapping).
 - Host acceptance now asserts the source Edge ID set and source Group ID are preserved in output provenance.
+- Added a SketchUp 2026 host case that creates a real mixed LINE+ARC composite through VectorPaths → SketchUpBuilder and calls the final VectorPDFPreviewTool native-result gate; not run yet.
 - Preview tracks the original container identity; successful commit reselects the original Group/Component instead of trying to select nested Edges from model root.
 - Mutation guard now checks full active_path + nested Group/Component path, protecting shared/live/procedural ComponentDefinitions even when the immediate Entities parent is a nested Group.
 - Added SketchUp 2026 host acceptance cases for Group-contained 64-Edge arc recovery, ArcCurve readback, Group transform/attribute preservation and nested shared ComponentDefinition refusal.
@@ -74,7 +77,7 @@ GitHub Actions were triggered for both push and pull_request on R1 commits. The 
 Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure and is not a PASS. Complete Python/Ruby suites remain NOT_RUN until a runner actually executes the steps.
 
 ## Not executed / not claimed
-- No full repository Python unittest or R83 Ruby Minitest run.
+- No full repository Python unittest or R83 Ruby Minitest run. Latest push workflows at `3def827ca423ca8a432ce3442dac0f1695f39866` again completed with `runner_id=0`, `runner_name=""`, and `steps=[]`; status is RUNNER_NOT_STARTED / NOT_RUN.
 - No real SketchUp 2026 Windows host run.
 - No real ArcCurve/Vertex/Face readback in SketchUp.
 - No Undo/Redo, save/reopen or transaction fault injection in host for new Group Recovery.
@@ -86,6 +89,7 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 1. Unify Group Recovery and vector import around one topology review contract without changing the current user-facing entry or weakening the collector protections.
 2. Complete provenance bridge from DXF entity handle → imported SketchUp Edge persistent_id → recovered output Edge persistent_id; current Group/Edge recovery records the SketchUp-side IDs, DXF-side mapping still needs an end-to-end fixture.
 3. Unify Group Recovery and vector import around one topology review contract, without weakening shared-definition protection or silently connecting branch/crossing contacts.
+4. Complete the DXF handle → imported SketchUp Edge persistent_id → recovered output Edge persistent_id bridge; current Group Recovery now records the SketchUp-side source IDs, but imported DXF stroke/edge ID mapping remains to be proven.
 4. Run full Ruby/Python regression when runner service is available; if CI remains unavailable, use a controlled local checkout/runtime and retain command output.
 5. Execute SketchUp 2026 host acceptance for selected Group/Component recovery, shared-definition refusal, ArcCurve readback, provenance, Undo/Redo and save/reopen.
 6. SketchUp host verification remains a hard release gate.
