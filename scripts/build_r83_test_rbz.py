@@ -35,6 +35,17 @@ reasons = set(re.findall(r"(?:failure\(|reason:\s*):([a-z][a-z0-9_]+)", source_t
 missing = sorted(reasons - labels)
 if missing: raise SystemExit("Missing Chinese reason labels: " + ", ".join(missing))
 
+topology_issue_types = {
+    "crossing", "t_junction", "vertex_crossing", "vertex_t_junction",
+    "endpoint_gap", "aligned_endpoints_not_welded", "collinear_overlap", "self_intersection",
+    "spatial_crossing", "spatial_t_junction", "spatial_vertex_t_junction",
+    "spatial_vertex_crossing", "spatial_aligned_endpoints_not_welded",
+    "spatial_endpoint_gap", "spatial_collinear_overlap", "spatial_self_intersection"
+}
+missing_topology = sorted(topology_issue_types - labels)
+if missing_topology:
+    raise SystemExit("Missing Chinese topology issue labels: " + ", ".join(missing_topology))
+
 loader = (EXT / "loader.rb").read_text(encoding="utf-8")
 icon_names = re.findall(r"'([a-z_]+)', LinesToArcs3::", loader)
 if not icon_names: raise SystemExit("No R83 toolbar icons registered")
@@ -69,6 +80,8 @@ identity = {
     "extension_version": ev.group(1), "source_file_count": len(files),
     "source_files_sha256": file_manifest, "toolbar_icons_preserved": len(icon_paths),
     "chinese_reason_labels": len(labels), "untranslated_reason_keys": missing,
+    "chinese_topology_issue_labels": len(topology_issue_types),
+    "missing_topology_issue_labels": missing_topology,
     "host_acceptance": "REQUIRED — not certified by this build",
     "host_acceptance_checklist": CHECKLIST.name,
     "host_acceptance_checklist_sha256": checklist_sha
@@ -99,6 +112,8 @@ package_sha = sha256(RBZ.read_bytes())
     "baseline_rbZ_sha256": baseline_sha, "version": ev.group(1), "source_file_count": len(files),
     "toolbar_icons_preserved": len(icon_paths), "chinese_reason_labels": len(labels),
     "untranslated_reason_keys": missing,
+    "chinese_topology_issue_labels": len(topology_issue_types),
+    "missing_topology_issue_labels": missing_topology,
     "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required",
     "host_acceptance_checklist": CHECKLIST.name,
     "host_acceptance_checklist_sha256": checklist_sha
