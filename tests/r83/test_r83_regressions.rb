@@ -79,7 +79,7 @@ class R83RegressionsTest < Minitest::Test
     result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
     assert result[:accepted], result.inspect
     assert_equal :arc, result[:model_type]
-    assert_equal :equal_chord_perpendicular_bisectors, result[:algorithm]
+    assert_equal :equal_chord_bidirectional_perpendicular_bisectors, result[:algorithm]
     assert_operator result[:max_error], :<=, 0.10
     assert_equal points.length, result[:source_point_count]
   end
@@ -132,11 +132,17 @@ class R83RegressionsTest < Minitest::Test
     assert_nil LinesToArcs3::EqualChordArcFit.fit(line, tolerance_mm: 0.10)
   end
 
-  def test_equal_chord_fast_path_accepts_small_3d_noise_only_when_certified
+  def test_equal_chord_fast_path_declines_noisy_case_and_hybrid_fallback_certifies
     points = equal_chord_arc(radius: 1000.0, segments: 32, tilt: 0.25, noise: 0.0005)
-    result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
-    assert result && result[:accepted], result.inspect
+    fast_path = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
+    assert_nil fast_path, 'ill-conditioned local center consensus must fall through to the general fitter'
+
+    result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
+    assert result[:accepted], result.inspect
+    assert_equal :arc, result[:model_type]
+    assert_equal :multi_seed_strict_endpoint_1d, result[:algorithm]
     assert_operator result[:max_error], :<=, 0.10
+    assert result[:source_fit_certificate][:certified]
   end
 
   def test_exact_crossing_at_two_internal_polyline_vertices_is_not_lost_or_duplicated
@@ -214,7 +220,7 @@ class R83RegressionsTest < Minitest::Test
     assert_match(/coincide/, error.message)
   end
 
-  def test_batch_graph_refuses_unapproved_contact_between_included_strokes
+  def test_batch_graph_refuses_unreviewed_contact_between_included_strokes
     records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
                record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
                record([[-10.0, 5.0, 0.0], [10.0, -5.0, 0.0]])]
@@ -222,14 +228,31 @@ class R83RegressionsTest < Minitest::Test
       { id: 'J4001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
       { id: 'J4002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
     ]
-    unapproved = [
+    unreviewed = [
       { id: 'J4003', type: :crossing, stroke_a: 1, stroke_b: 2,
-        segment_a: 0, segment_b: 0, choice: :keep_separate }
+        segment_a: 0, segment_b: 0 }
     ]
     error = assert_raises(ArgumentError) do
-      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues, other_issues: unapproved)
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues, other_issues: unreviewed)
     end
-    assert_match(/unapproved or KEEP SEPARATE/, error.message)
+    assert_match(/unreviewed contact J4003/, error.message)
+  end
+
+  def test_batch_graph_honors_explicit_keep_separate_contact_between_included_strokes
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
+               record([[-10.0, 5.0, 0.0], [10.0, -5.0, 0.0]])]
+    issues = [
+      { id: 'J4001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J4002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    reviewed_separate = [
+      { id: 'J4003', type: :crossing, stroke_a: 1, stroke_b: 2,
+        segment_a: 0, segment_b: 0, decision: :keep_separate }
+    ]
+    plan = LinesToArcs3::R83NativeTopology.prepare_batch(records, issues, other_issues: reviewed_separate)
+    assert_equal ['J4001', 'J4002'], plan[:issue_ids]
+    assert_equal [0, 1, 2], plan[:connected_source_indices]
   end
 
   def test_batch_graph_refuses_two_contacts_between_same_stroke_pair
