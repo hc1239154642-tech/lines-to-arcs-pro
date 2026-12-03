@@ -21,6 +21,14 @@
 6. DXF Entity Handle → 导入 Edge persistent_id → 恢复输出 Edge persistent_id 的来源追溯链。
 7. 中文界面、工具栏图标、构建身份及 SketchUp 2026 宿主验收脚本。
 
+## 制品身份与大小
+
+- RBZ 文件大小：218,251 bytes（约 213.1 KiB）。
+- SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`。
+- 安装包源码树：`d4c496533c7898ed00e8fbb46a6d301ea057fbee`。
+- 制品提交：`9548d71660da34c4f644632efd6f3ff26caa7f50`；该提交在源码提交之后增加构建制品和元数据，不改变 RBZ 内记录的源码提交身份。
+- 以 SHA-256 和包内 `BUILD-IDENTITY.json` 识别制品，不以文件名或文件大小单独判断。
+
 ## 已核验的制品项目
 
 - RBZ 共 54 个 ZIP 条目。
@@ -43,6 +51,12 @@
 | 独立复审 | NOT CLOSED |
 
 未执行项必须保留 NOT RUN；失败项不得通过改写测试标准核销。只有完成全部正式发布门禁，才可将版本升级为 Stable 并创建正式 Release。
+
+## 使用说明与源码入口
+
+- [中文使用说明](USER_GUIDE_ZH.md)
+- [R3 源码与交付物索引](R3_SOURCE_AND_DELIVERY_INDEX_ZH.md)
+- [R3 当前构建实机验收补充说明](R3_CURRENT_HOST_TEST_SUPPLEMENT_ZH.md)
 
 ## 实机验收入口
 
