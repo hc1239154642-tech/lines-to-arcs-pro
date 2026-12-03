@@ -30,6 +30,13 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_raises(ArgumentError) { TopologyReviewSession.verify!(session,records) }
   end
 
+  def test_source_identity_metadata_change_invalidates_review
+    records=crossing_records
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    records[0][:source_entity_types]=['LWPOLYLINE']
+    assert_raises(ArgumentError) { TopologyReviewSession.verify!(session,records) }
+  end
+
   def test_nonplanar_records_are_explicitly_not_applicable_not_pass
     records=[
       {points:[[0.0,0.0,0.0],[10.0,0.0,1.0]]},

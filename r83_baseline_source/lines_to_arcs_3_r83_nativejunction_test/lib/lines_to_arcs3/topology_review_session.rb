@@ -16,8 +16,13 @@ module LinesToArcs3
       edge_ids=Array(record[:source_edges]).filter_map do |edge|
         edge.persistent_id if edge.respond_to?(:persistent_id)
       end.map(&:to_i).sort
-      {source_path:record[:source_path],source_handle:record[:source_handle],
-       source_entity_handles:handles,source_edge_persistent_ids:edge_ids}
+      entity_types=Array(record[:source_entity_types]).map(&:to_s).reject(&:empty?).uniq.sort
+      segment_indices=Array(record[:source_entity_segment_indices]).map { |value| Integer(value) }
+      {source_path:record[:source_path],source_page:record[:source_page],
+       source_subpath:record[:subpath],source_handle:record[:source_handle],
+       source_entity_handles:handles,source_entity_types:entity_types,
+       source_entity_segment_indices:segment_indices,
+       source_edge_persistent_ids:edge_ids}
     end
 
     def normalized_records(records)
