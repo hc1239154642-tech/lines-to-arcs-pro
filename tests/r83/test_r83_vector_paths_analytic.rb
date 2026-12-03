@@ -100,6 +100,55 @@ class R83VectorPathsAnalyticTest < Minitest::Test
     assert_raises(ArgumentError) { VectorPaths.fit_strokes(data, calibration(data)) }
   end
 
+
+  def test_mixed_dxf_line_and_bulge_path_preserves_native_segments
+    line = {
+      'type' => 'line', 'p' => [[0.0, 10.0], [10.0, 10.0]],
+      'source_entity_handle' => '40', 'source_entity_type' => 'LWPOLYLINE'
+    }
+    arc_segment = arc(center: [0.0, 10.0], radius: 10.0,
+                      start_point: [10.0, 10.0], end_point: [0.0, 0.0],
+                      sweep: -Math::PI / 2.0, handle: '40', entity: 'LWPOLYLINE')
+    data = payload([line, arc_segment])
+    record = VectorPaths.fit_strokes(data, calibration(data)).first
+    fit = record.fetch(:fit)
+    assert fit[:accepted], fit.inspect
+    assert_equal :composite, fit[:model_type]
+    assert_equal :dxf_analytic_composite_exact, fit[:algorithm]
+    assert_equal [:line, :arc], fit[:segments].map { |part| part[:model_type] }
+    assert_equal ['40'], fit[:source_entity_handles]
+    assert_in_delta 0.0, record[:vector_flatness_bound_mm], 0.0
+    assert_operator record[:preview_sampling_bound_mm], :>, 0.0
+    assert_in_delta 10.0, fit[:segments][1][:radius], 1.0e-10
+  end
+
+  def test_mixed_dxf_path_with_two_circle_runs_preserves_each_arc
+    line_a = { 'type' => 'line', 'p' => [[0.0, 10.0], [10.0, 10.0]],
+               'source_entity_handle' => '41', 'source_entity_type' => 'LWPOLYLINE' }
+    arc_a = arc(center: [0.0, 10.0], start_point: [10.0, 10.0],
+                end_point: [0.0, 0.0], sweep: -Math::PI / 2.0,
+                handle: '41', entity: 'LWPOLYLINE')
+    line_b = { 'type' => 'line', 'p' => [[0.0, 0.0], [-10.0, 0.0]],
+               'source_entity_handle' => '41', 'source_entity_type' => 'LWPOLYLINE' }
+    arc_b = arc(center: [-10.0, 10.0], start_point: [-10.0, 0.0],
+                end_point: [-20.0, 10.0], sweep: -Math::PI / 2.0,
+                handle: '41', entity: 'LWPOLYLINE')
+    data = payload([line_a, arc_a, line_b, arc_b])
+    fit = VectorPaths.fit_strokes(data, calibration(data)).first.fetch(:fit)
+    assert fit[:accepted], fit.inspect
+    assert_equal :composite, fit[:model_type]
+    assert_equal [:line, :arc, :line, :arc], fit[:segments].map { |part| part[:model_type] }
+    assert_equal 2, fit[:segments].count { |part| part[:model_type] == :arc }
+  end
+
+  def test_mixed_dxf_disconnected_segments_fail_closed
+    line = { 'type' => 'line', 'p' => [[0.0, 10.0], [10.0, 10.0]] }
+    bad_arc = arc(center: [0.0, 10.0], start_point: [11.0, 10.0],
+                  end_point: [0.0, 0.0], sweep: -Math::PI / 2.0)
+    data = payload([line, bad_arc])
+    assert_raises(ArgumentError) { VectorPaths.fit_strokes(data, calibration(data)) }
+  end
+
   def test_legacy_elliptical_arc_still_uses_certified_sampling_path
     ellipse = {
       'type' => 'elliptical_arc', 'center' => [0.0, 10.0],

@@ -292,6 +292,97 @@ module LinesToArcs3
        source_entity_types:segments.map { |segment| segment['source_entity_type'].to_s }.uniq}
     end
 
+    def analytic_line_fit(segment, calibration)
+      source_points=Array(segment.fetch('p'))
+      raise ArgumentError,'DXF line needs exactly two endpoints' unless source_points.length==2
+      a=model_point(source_points[0],calibration)
+      b=model_point(source_points[1],calibration)
+      length=Math.sqrt(a.zip(b).sum { |x,y| (x-y)**2 })
+      raise ArgumentError,'DXF line is degenerate after calibration' unless length.finite? && length>1.0e-12
+      scale=[1.0,*a.map(&:abs),*b.map(&:abs)].max
+      margin=scale*Float::EPSILON*64.0
+      handles=[segment['source_entity_handle'].to_s].reject(&:empty?)
+      types=[segment['source_entity_type'].to_s].reject(&:empty?)
+      {accepted:true,model_type: :line,output_type: :native_line,
+       start_point:a,end_point:b,max_error:0.0,rms_error:0.0,
+       endpoint_locked:true,source_point_count:2,
+       source_entity_handles:handles,source_entity_types:types,
+       source_fit_certificate:{certified:true,max_bound_mm:margin,
+         vertex_max_mm:margin,numeric_margin_mm:margin,
+         certificate: :dxf_analytic_line_parameters,
+         source_entity_handles:handles,formal_interval_arithmetic:false},
+       algorithm: :dxf_analytic_line_exact}
+    end
+
+    def analytic_composite_fit(stroke, calibration)
+      source=stroke['segments']
+      return nil unless source.is_a?(Array) && source.any? { |segment| segment['type']=='circular_arc' } &&
+                        source.all? { |segment| %w[line circular_arc].include?(segment['type']) }
+
+      results=[]
+      index=0
+      while index<source.length
+        segment=source[index]
+        if segment['type']=='line'
+          results << analytic_line_fit(segment,calibration)
+          index+=1
+          next
+        end
+
+        center=pt2(segment.fetch('center'))
+        rx=finite_positive!(segment.fetch('rx'),'DXF circle radius')
+        ry=finite_positive!(segment.fetch('ry'),'DXF circle radius')
+        sweep=Float(segment.fetch('sweep_rad'))
+        raise ArgumentError,'invalid DXF circular arc sweep' unless sweep.finite? && sweep.abs>1.0e-12
+        sign=sweep<0.0 ? -1 : 1
+        eps=[1.0e-10,[rx,ry].max*1.0e-10].max
+        run=[]
+        while index<source.length && source[index]['type']=='circular_arc'
+          candidate=source[index]
+          candidate_center=pt2(candidate.fetch('center'))
+          candidate_rx=finite_positive!(candidate.fetch('rx'),'DXF circle radius')
+          candidate_ry=finite_positive!(candidate.fetch('ry'),'DXF circle radius')
+          candidate_sweep=Float(candidate.fetch('sweep_rad'))
+          same_circle=distance(candidate_center,center)<=eps &&
+            (candidate_rx-rx).abs<=eps && (candidate_ry-ry).abs<=eps
+          same_direction=candidate_sweep.finite? && candidate_sweep.abs>1.0e-12 &&
+            (candidate_sweep<0.0 ? -1 : 1)==sign
+          break unless same_circle && same_direction
+          run << candidate
+          index+=1
+        end
+        raise ArgumentError,'empty analytic circular run' if run.empty?
+        arc=analytic_circular_fit({'segments'=>run,'closed'=>false},
+                                  calibration,Array.new(run.length+1))
+        raise ArgumentError,'mixed DXF path contains a full-circle segment' if arc[:model_type]==:closed_circle
+        results << arc
+      end
+
+      results.each_cons(2) do |a,b|
+        gap=Math.sqrt(a[:end_point].zip(b[:start_point]).sum { |x,y| (x-y)**2 })
+        raise ArgumentError,'mixed DXF line/arc segments are disconnected' if gap>1.0e-6
+      end
+      if stroke['closed']==true
+        gap=Math.sqrt(results.first[:start_point].zip(results.last[:end_point]).sum { |x,y| (x-y)**2 })
+        raise ArgumentError,'closed mixed DXF path does not close analytically' if gap>1.0e-6
+      end
+      return results.first if results.length==1
+
+      handles=results.flat_map { |result| Array(result[:source_entity_handles]) }.uniq
+      types=results.flat_map { |result| Array(result[:source_entity_types]) }.uniq
+      margins=results.map { |result| result.dig(:source_fit_certificate,:max_bound_mm) }
+      raise ArgumentError,'mixed DXF path is missing an analytic error certificate' unless
+        margins.all? { |value| value.is_a?(Numeric) && value.finite? && value>=0.0 }
+      {accepted:true,model_type: :composite,output_type: :native_line_arc_composite,
+       segments:results,max_error:0.0,rms_error:0.0,endpoint_locked:true,
+       source_point_count:results.sum { |result| result[:source_point_count].to_i },
+       source_entity_handles:handles,source_entity_types:types,
+       source_fit_certificate:{certified:true,max_bound_mm:margins.max,
+         certificate: :dxf_analytic_line_arc_composite,
+         source_entity_handles:handles,formal_interval_arithmetic:false},
+       algorithm: :dxf_analytic_composite_exact}
+    end
+
     def fit_strokes(payload,cal, tolerance_mm: TOTAL_TOLERANCE_MM)
       validate_payload!(payload)
       engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm,
@@ -301,13 +392,15 @@ module LinesToArcs3
         points,closed,stats=vector_points(stroke,cal)
         total += points.length
         raise ArgumentError, 'PDF exceeds total output point budget' if total>MAX_TOTAL_POINTS
-        fit=analytic_circular_fit(stroke,cal,points) || engine.fit(points,allow_composite:false)
-        # A Bezier is NOT assumed to be a circle. Native ArcCurve needs strict
-        # separately-checked budget. Otherwise output the conservative chord chain.
-        if ![:line,:arc,:closed_circle].include?(fit[:model_type])
+        analytic_fit=analytic_circular_fit(stroke,cal,points)
+        analytic_fit ||= analytic_composite_fit(stroke,cal)
+        fit=analytic_fit || engine.fit(points,allow_composite:false)
+        # Beziers/ellipses are not assumed to be circles. Native ArcCurve is
+        # emitted only from explicit circular DXF semantics or a certified R83 fit.
+        if ![:line,:arc,:closed_circle,:composite].include?(fit[:model_type])
           fit={accepted:false,reason:fit[:reason] || :noncircular_bezier}
         end
-        analytic_source=fit[:algorithm]==:dxf_analytic_circle_exact
+        analytic_source=[:dxf_analytic_circle_exact,:dxf_analytic_composite_exact].include?(fit[:algorithm])
         {points:points,closed:closed,source_path:stroke['source_path'],
          source_handle:stroke['source_handle'],source_entity_type:stroke['source_entity_type'],
          source_entity_handles:fit[:source_entity_handles] || [],

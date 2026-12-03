@@ -276,7 +276,11 @@ module LinesToArcs3
     def confirm_warning
       retained=@records.length
       raise 'all paths excluded; refuse empty output' if retained<=0
-      actual_arcs=@records.count { |r| r[:fit][:accepted] && [:arc,:closed_circle].include?(r[:fit][:model_type]) }
+      actual_arcs=@records.sum do |r|
+        fit=r[:fit]
+        next 0 unless fit[:accepted]
+        fit[:model_type]==:composite ? fit[:segments].count { |part| [:arc,:closed_circle].include?(part[:model_type]) } : ([:arc,:closed_circle].include?(fit[:model_type]) ? 1 : 0)
+      end
       omitted=Array(@data['manual_exclusions']).map { |entry| entry[:index] || entry['index'] }
       pages=Array(@data['selected_pages']).join(',')
       answer="导入 #{@data['source_format'].to_s.upcase} 矢量文件，页码：#{pages}。" \
@@ -346,7 +350,7 @@ module LinesToArcs3
           # the native ArcCurve is retained. If the user explicitly falls back
           # to sampled Edges, charge the preview chord bound to the 0.10 mm gate.
           copy[:vector_flatness_bound_mm]=record[:preview_sampling_bound_mm] if
-            record[:fit] && record[:fit][:algorithm]==:dxf_analytic_circle_exact
+            record[:fit] && [:dxf_analytic_circle_exact,:dxf_analytic_composite_exact].include?(record[:fit][:algorithm])
           copy
         else
           record
