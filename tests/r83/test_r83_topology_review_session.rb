@@ -13,6 +13,21 @@ class R83TopologyReviewSessionTest < Minitest::Test
     ]
   end
 
+  def test_legacy_mutable_session_constructor_and_issue_api_remain_available
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]],fit:{accepted:false}},
+      {points:[[0.0,10.0,0.0],[10.0,10.0,0.0]],fit:{accepted:false}}
+    ]
+    session=TopologyReviewSession.new(records)
+    assert_equal 2,session.records.length
+    assert_equal true,session.issues[:complete]
+    assert_equal [],session.edits
+    assert_raises(ArgumentError) do
+      session.snap!(from_stroke:0,from_side:'start',to_stroke:0,to_side:'end')
+    end
+    assert_equal [],session.edits
+  end
+
   def test_planar_crossing_has_stable_issue_id_and_does_not_weld
     first=TopologyReviewSession.capture(crossing_records,source: :vector_import)
     second=TopologyReviewSession.capture(crossing_records,source: :vector_import)
@@ -100,6 +115,7 @@ class R83TopologyReviewSessionTest < Minitest::Test
   def test_invalid_or_empty_inputs_never_claim_complete_review
     empty=TopologyReviewSession.capture([],source: :vector_import)
     assert_equal :empty,empty[:status]
+    refute empty[:complete]
     malformed=TopologyReviewSession.capture([{points:[[0,0,0]]}],source: :vector_import)
     assert_equal :blocked,malformed[:status]
     refute malformed[:complete]
