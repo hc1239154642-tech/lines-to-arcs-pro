@@ -455,7 +455,7 @@ module LTA_R83_HostAcceptance
       note: 'Temporary operation aborted after readback; this script does not certify save/reopen or user-driven Undo/Redo.'
     }
     puts("R83_HOST_ACCEPTANCE_RESULT=#{JSON.generate(report)}")
-    UI.messagebox("R83 实机检查通过：25 点采集、原生 ARC 回读、群组变换、内部顶点交叉、T 形连接及原生 Vertex。\n临时测试几何已回滚。")
+    UI.messagebox("R83 实机检查通过：统一拓扑审核会话、显式批准门禁、多连接点、混合 LINE+ARC、来源追溯、25 点采集、原生 ARC 回读及群组变换。\n临时测试几何已回滚。")
     report
   rescue StandardError => e
     puts("R83_HOST_ACCEPTANCE_FAILURE=#{e.class}: #{e.message}")
