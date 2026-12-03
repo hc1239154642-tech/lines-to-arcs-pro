@@ -159,8 +159,14 @@ module LinesToArcs3
             visited[key]=true
             raise ArgumentError,'topology pair ceiling exceeded; refusing incomplete analysis' if visited.length>MAX_PAIRS
             a=segs[i];b=segs[j]
-            next if adjacent?(a,b)
+            adjacent=adjacent?(a,b)
             relation=segment_relation(a,b)
+            if adjacent
+              # Ignore the ordinary shared vertex between consecutive
+              # segments, but do not hide a positive-length backtrack overlap.
+              next unless relation==:collinear_overlap
+              relation=:self_intersection
+            end
             next unless relation
             if [:crossing,:t_junction,:vertex_crossing,:vertex_t_junction].include?(relation)
               point=segment_intersection_point(a,b)

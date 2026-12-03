@@ -268,6 +268,19 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_raises(ArgumentError) { TopologyReviewSession.approve(session,['missing']) }
   end
 
+  def test_planar_adjacent_backtrack_is_reported_as_self_intersection
+    records=[{points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[5.0,0.0,0.0]]}]
+    result=TopologyReview.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :self_intersection,result[:issues].first[:type]
+  end
+
+  def test_planar_adjacent_forward_segments_are_not_a_self_intersection
+    records=[{points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[20.0,0.0,0.0]]}]
+    result=TopologyReview.analyze(records)
+    assert_empty result[:issues]
+  end
+
   def test_invalid_or_empty_inputs_never_claim_complete_review
     empty=TopologyReviewSession.capture([],source: :vector_import)
     assert_equal :empty,empty[:status]
