@@ -19,11 +19,11 @@
 ## 当前安装包
 
 - [直接下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
-- SHA-256：`fb2008cf5648d66a6e18b8e37eac321ca22fa38ab0931f2cc45502cf6ab2bf9a`
+- SHA-256：`25c4f0357daa52344a3081adc5ce9a74997c675bb3dbf8396af2c658c8d1ec42`
 - [SHA-256 校验文件](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.sha256)
 - [构建 Manifest](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.manifest.json)
 
-安装包对应源码提交：`4dc917135fe7cf0bcad17a568673f983216d834b`。
+安装包对应源码提交：`d61020345a7982b122e692a7d8f328785f6f0986`。
 
 ## 安装
 

@@ -6,8 +6,8 @@
 - 集成批次：`LTA-011 R3`
 - 内部构建版本：`3.0.0-beta.12-r8-test.9`
 - 安装包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
-- 源码提交：`4dc917135fe7cf0bcad17a568673f983216d834b`
-- SHA-256：`fb2008cf5648d66a6e18b8e37eac321ca22fa38ab0931f2cc45502cf6ab2bf9a`
+- 源码提交：`d61020345a7982b122e692a7d8f328785f6f0986`
+- SHA-256：`25c4f0357daa52344a3081adc5ce9a74997c675bb3dbf8396af2c658c8d1ec42`
 
 **发布级别：TEST ONLY。本文是候选构建说明，不是 Stable 正式发布公告。**
 
