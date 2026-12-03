@@ -32,7 +32,7 @@
 
 | 门禁 | 当前状态 |
 |---|---|
-| GitHub Actions 完整回归 | NOT PASS；最近运行失败且无可核验步骤 |
+| GitHub Actions 完整回归 | PASS；[Run 47073737935](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47073737935) |
 | SketchUp 2026 Windows / Ruby 3.2 安装加载 | NOT RUN |
 | 原生 ArcCurve / Circle / Vertex 回读 | NOT RUN |
 | 2D / 3D 拓扑人工决策与连接安全 | NOT RUN |

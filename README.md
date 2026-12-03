@@ -59,7 +59,7 @@ Ruby 回归命令及构建身份检查以 `.github/workflows/r83-regression.yml`
 ## 发布状态与验收边界
 
 - R3 RBZ 已完成包内条目回读及 CRC32 检查；该检查只证明 ZIP 制品结构可读。
-- 最近一次 GitHub Actions：`47067370159`，结果为 `failure`，未取得可核验的测试步骤与日志，不能记作 CI PASS。
+- 最近一次 GitHub Actions：[成功运行 47073737935](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47073737935)；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。
 - SketchUp 2026 Windows 宿主验收尚未完成。ArcCurve / Circle / Vertex、DXF 来源追溯、Group / Component、事务回滚、Undo / Redo、保存重开仍需按清单实测。
 - 在 CI 真实运行通过、P0 与事务/保存门禁关闭、独立复审和 SketchUp 2026 Windows 实机验收完成之前，版本保持 `TEST ONLY`，不发布 Stable。
 
