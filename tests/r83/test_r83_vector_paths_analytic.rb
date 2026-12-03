@@ -26,7 +26,7 @@ class R83VectorPathsAnalyticTest < Minitest::Test
     {
       'type' => 'circular_arc', 'center' => center,
       'rx' => radius, 'ry' => radius, 'rotation_rad' => 0.0,
-      'start_rad' => 0.0, 'sweep_rad' => sweep,
+      'start_rad' => Math.atan2(start_point[1]-center[1], start_point[0]-center[0]), 'sweep_rad' => sweep,
       'p' => [start_point, end_point],
       'source_entity_handle' => handle,
       'source_entity_type' => entity
