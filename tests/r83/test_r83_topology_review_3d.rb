@@ -74,7 +74,7 @@ class R83TopologyReview3DTest < Minitest::Test
 
   def test_open_endpoint_near_another_stroke_segment_interior_is_reported
     records=[
-      {points:[[5.0,0.05,0.0],[5.0,-5.0,0.0]]},
+      {points:[[5.0,0.05,0.0],[5.0,5.0,0.0]]},
       {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]}
     ]
     result=TopologyReview3D.analyze(records,gap_mm:0.1)
@@ -90,7 +90,7 @@ class R83TopologyReview3DTest < Minitest::Test
 
   def test_endpoint_near_internal_vertex_is_reported_once_with_both_segments
     records=[
-      {points:[[5.0,0.05,0.0],[5.0,-5.0,0.0]]},
+      {points:[[5.0,0.05,0.0],[5.0,5.0,0.0]]},
       {points:[[0.0,0.0,0.0],[5.0,0.0,0.0],[10.0,0.0,0.0]]}
     ]
     result=TopologyReview3D.analyze(records,gap_mm:0.1)
