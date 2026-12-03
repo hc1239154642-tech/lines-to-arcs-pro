@@ -6,8 +6,11 @@ module LinesToArcs3
   class JunctionDecisions
     CHOICES = [:keep_separate, :connect].freeze
     CONNECTABLE = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :aligned_endpoints_not_welded].freeze
+    # Exact aligned endpoints are safe to keep separate by default. They remain
+    # CONNECTABLE, but R83NativeTopology still requires an explicit approval
+    # before any native weld is planned.
     REVIEW_REQUIRED = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :self_intersection,
-                       :collinear_overlap, :endpoint_gap, :aligned_endpoints_not_welded,
+                       :collinear_overlap, :endpoint_gap,
                        :spatial_crossing, :spatial_t_junction,
                        :spatial_vertex_t_junction, :spatial_vertex_crossing,
                        :spatial_aligned_endpoints_not_welded, :spatial_endpoint_gap,

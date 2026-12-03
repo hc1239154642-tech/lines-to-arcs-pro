@@ -249,9 +249,9 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 完整 Ruby/Python Runner 与 SketchUp 2026 实机仍待实际执行；当前不得核销为 PASS。
 
 
-### R3.6｜二维端点重合问题审核门禁补齐（源码补丁待回归）
-- 发现 `aligned_endpoints_not_welded` 虽在 CONNECTABLE 中，但遗漏在 REVIEW_REQUIRED；精确重合端点可能未经人工选择就通过矢量导入提交门禁。
-- 将二维端点重合加入强制审核；保留明确 CONNECT / KEEP SEPARATE 两种人工选择，连接仍须经过 R83 原生图计划与实体回读。
-- 新增回归：未审核阻断、明确 CONNECT 后原生 degree=2 计划、KEEP SEPARATE 正常记录。
-- RBZ 构建器现在同时检查 8 类二维与 9 类三维问题全部进入 REVIEW_REQUIRED，并检查三维类型全部不在 CONNECTABLE。
-- GitHub Actions 当前仍未分配 Runner（步骤为空）；完整单测、RBZ 构建和宿主验收保持 NOT_RUN。
+### R3.6｜二维精确端点的默认分离例外确认（源码修正待回归）
+- 复核确认 `aligned_endpoints_not_welded` 是有意的安全例外：默认保持两个端点分离，不执行几何修改；因此不要求用户必须按 K。
+- 保留该类型在 CONNECTABLE 中；只有用户主动选择 CONNECT，才生成显式批准记录并进入 R83 原生连接计划。没有批准时 `prepare_reviewed` 必须拒绝。
+- 恢复其不属于 REVIEW_REQUIRED 的设计，并新增回归验证：默认 undecided 仍保持分离、未批准不能构建、明确 CONNECT 后 degree=2 原生计划、KEEP SEPARATE 也可记录。
+- RBZ 构建器现检查：其余二维歧义类型必须进入 REVIEW_REQUIRED；该精确端点例外必须保持“非强制审核 + 可显式 CONNECT”；全部 9 类三维问题必须强制审核且不得 CONNECT。
+- GitHub Actions 当前仍未启动任何步骤；完整单测、RBZ 构建和宿主验收保持 NOT_RUN。

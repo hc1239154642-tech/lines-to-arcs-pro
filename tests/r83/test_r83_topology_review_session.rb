@@ -108,7 +108,7 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert issue[:issue_id]
   end
 
-  def test_aligned_endpoints_not_welded_requires_explicit_review_before_native_connect
+  def test_aligned_endpoints_default_to_separate_but_connect_requires_explicit_approval
     records=[
       {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
        vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
@@ -118,10 +118,14 @@ class R83TopologyReviewSessionTest < Minitest::Test
     session=TopologyReviewSession.capture(records,source: :vector_import)
     issue=session[:issues].find { |item| item[:type]=='aligned_endpoints_not_welded' }
     assert issue
+    assert_equal false,session[:requires_explicit_review]
     decisions=JunctionDecisions.new(TopologyReviewSession.analysis(records),stable_issues:session[:issues])
-    assert_raises(ArgumentError) { decisions.validate!(allow_native_connections:true) }
+    assert_equal :undecided,decisions.validate!(allow_native_connections:true).first[:choice]
+    assert_empty decisions.connect_requests
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_reviewed(records,session,issue[:issue_id])
+    end
     decisions.choose!(1,:connect)
-    assert_equal :connect,decisions.validate!(allow_native_connections:true).first[:choice]
     replayed=TopologyReviewSession.apply_decisions(session,decisions.snapshot)
     plan=R83NativeTopology.prepare_reviewed(records,replayed,issue[:issue_id])
     assert_equal 2,plan[:expected_degree]

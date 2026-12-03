@@ -60,11 +60,24 @@ connectable_types = set(re.findall(r":([a-z0-9_]+)", connect_block))
 review_required_spatial = review_required_types & spatial_issue_types
 connectable_spatial = connectable_types & spatial_issue_types
 planar_issue_types = topology_issue_types - spatial_issue_types
-missing_planar_review = sorted(planar_issue_types - review_required_types)
+# Exact aligned endpoints remain separate by default, but can be welded only
+# after an explicit CONNECT choice and a reviewed R83 native topology plan.
+planar_review_exemptions = {"aligned_endpoints_not_welded"}
+planar_review_required = planar_issue_types - planar_review_exemptions
+missing_planar_review = sorted(planar_review_required - review_required_types)
+invalid_planar_exemptions = sorted(planar_review_exemptions - planar_issue_types)
+exemptions_in_review_required = sorted(planar_review_exemptions & review_required_types)
+exemptions_not_connectable = sorted(planar_review_exemptions - connectable_types)
 missing_spatial_review = sorted(spatial_issue_types - review_required_spatial)
 unsafe_spatial_connect = sorted(spatial_issue_types & connectable_spatial)
 if missing_planar_review:
     raise SystemExit("2D topology issues missing explicit review gate: " + ", ".join(missing_planar_review))
+if invalid_planar_exemptions:
+    raise SystemExit("unknown 2D topology review exemption: " + ", ".join(invalid_planar_exemptions))
+if exemptions_in_review_required:
+    raise SystemExit("default-separate endpoint exception was incorrectly made mandatory: " + ", ".join(exemptions_in_review_required))
+if exemptions_not_connectable:
+    raise SystemExit("default-separate endpoint exception lost explicit CONNECT support: " + ", ".join(exemptions_not_connectable))
 if missing_spatial_review:
     raise SystemExit("3D topology issues missing explicit review gate: " + ", ".join(missing_spatial_review))
 if unsafe_spatial_connect:
@@ -107,7 +120,11 @@ identity = {
     "chinese_topology_issue_labels": len(topology_issue_types),
     "missing_topology_issue_labels": missing_topology,
     "planar_topology_issue_types": sorted(planar_issue_types),
+    "planar_review_exemptions": sorted(planar_review_exemptions),
     "missing_planar_review_required": missing_planar_review,
+    "invalid_planar_review_exemptions": invalid_planar_exemptions,
+    "planar_review_exemptions_in_review_required": exemptions_in_review_required,
+    "planar_review_exemptions_not_connectable": exemptions_not_connectable,
     "spatial_topology_issue_types": sorted(spatial_issue_types),
     "missing_spatial_review_required": missing_spatial_review,
     "spatial_connectable_issue_types": unsafe_spatial_connect,
