@@ -133,7 +133,7 @@ class R83RegressionsTest < Minitest::Test
   end
 
   def test_equal_chord_fast_path_declines_noisy_case_and_hybrid_fallback_certifies
-    points = equal_chord_arc(radius: 1000.0, segments: 32, tilt: 0.25, noise: 0.0005)
+    points = equal_chord_arc(radius: 1000.0, segments: 64, tilt: 0.25, noise: 0.0005)
     fast_path = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
     assert_nil fast_path, 'ill-conditioned local center consensus must fall through to the general fitter'
 
