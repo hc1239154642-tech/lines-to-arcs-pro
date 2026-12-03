@@ -144,6 +144,50 @@ module LinesToArcs3
     # have an internal vertex). Collapse those reports into one review item.
     # Preserve every contributing segment pair so the UI/audit does not lose
     # the source evidence behind the canonical issue.
+    def endpoint_to_segment_gaps(endpoints,grid,side,segs,gap_mm,issues)
+      visited={}
+      endpoints.each_with_index do |endpoint,endpoint_index|
+        cx,cy,cz=cell_key(endpoint[:point],side)
+        (-1..1).each do |dx|
+          (-1..1).each do |dy|
+            (-1..1).each do |dz|
+              grid[[cx+dx,cy+dy,cz+dz]].each do |segment_index|
+                key=[endpoint_index,segment_index]
+                next if visited[key]
+                visited[key]=true
+                segment=segs[segment_index]
+                next if endpoint[:stroke]==segment[:stroke]
+                vector=sub(segment[:b],segment[:a])
+                length2=dot(vector,vector)
+                next unless length2.finite? && length2>EPS_MM*EPS_MM
+                parameter=clamp(dot(sub(endpoint[:point],segment[:a]),vector)/length2)
+                nearest=add(segment[:a],scale(vector,parameter))
+                gap=distance(endpoint[:point],nearest)
+                next unless gap>EPS_MM && gap<=gap_mm
+                at_start=parameter<=PARAM_EPS
+                at_end=parameter>=1.0-PARAM_EPS
+                # Outer stroke endpoints are already represented by the
+                # endpoint-to-endpoint gap pass below. Internal vertices are
+                # retained here and later deduplicated across adjacent spans.
+                next if at_start && segment[:segment].zero?
+                next if at_end && segment[:segment]==segment[:count]-1
+                issue!(issues,{
+                  type: :spatial_endpoint_to_segment_gap,
+                  stroke_a:endpoint[:stroke],stroke_b:segment[:stroke],
+                  segment_a:nil,segment_b:segment[:segment],
+                  endpoint_a:endpoint[:side],
+                  endpoint_b:(at_start || at_end ? 'vertex' : 'interior'),
+                  parameter_b:parameter,
+                  point_mm:scale(add(endpoint[:point],nearest),0.5),
+                  distance_mm:gap.round(9)
+                })
+              end
+            end
+          end
+        end
+      end
+    end
+
     def deduplicate_issues(issues)
       unique=[]
       issues.each do |issue|
@@ -248,6 +292,7 @@ module LinesToArcs3
         endpoints << {stroke:stroke,side:'start',point:TopologyReview.finite_point!(points.first)}
         endpoints << {stroke:stroke,side:'end',point:TopologyReview.finite_point!(points.last)}
       end
+      endpoint_to_segment_gaps(endpoints,grid,side,segs,gap_mm,issues)
       endpoint_cells=Hash.new { |hash,key| hash[key]=[] }
       endpoints.each_with_index do |endpoint,index|
         endpoint_cells[cell_key(endpoint[:point],gap_mm)] << index

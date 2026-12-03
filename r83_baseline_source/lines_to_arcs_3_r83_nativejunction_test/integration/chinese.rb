@@ -24,6 +24,7 @@ module LinesToArcs3
       spatial_vertex_crossing: '三维空间顶点交叉',
       spatial_aligned_endpoints_not_welded: '三维端点重合但未焊接',
       spatial_endpoint_gap: '三维空间端点间隙',
+      spatial_endpoint_to_segment_gap: '三维端点至线段间隙',
       spatial_collinear_overlap: '三维空间共线重叠',
       spatial_self_intersection: '三维空间自相交',
       possible_flattened_ellipse: '可能是投影椭圆', measured_3d_circle_plane: '已测得空间圆所在平面',

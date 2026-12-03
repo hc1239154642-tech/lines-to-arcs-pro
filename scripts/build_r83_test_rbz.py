@@ -40,7 +40,7 @@ topology_issue_types = {
     "endpoint_gap", "aligned_endpoints_not_welded", "collinear_overlap", "self_intersection",
     "spatial_crossing", "spatial_t_junction", "spatial_vertex_t_junction",
     "spatial_vertex_crossing", "spatial_aligned_endpoints_not_welded",
-    "spatial_endpoint_gap", "spatial_collinear_overlap", "spatial_self_intersection"
+    "spatial_endpoint_gap", "spatial_endpoint_to_segment_gap", "spatial_collinear_overlap", "spatial_self_intersection"
 }
 missing_topology = sorted(topology_issue_types - labels)
 if missing_topology:

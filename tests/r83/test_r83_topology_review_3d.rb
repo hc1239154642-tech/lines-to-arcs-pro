@@ -72,6 +72,44 @@ class R83TopologyReview3DTest < Minitest::Test
     assert_equal false,result[:group_geometry_welded]
   end
 
+  def test_open_endpoint_near_another_stroke_segment_interior_is_reported
+    records=[
+      {points:[[5.0,0.05,0.0],[5.0,-5.0,0.0]]},
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records,gap_mm:0.1)
+    issue=result[:issues].find { |item| item[:type]==:spatial_endpoint_to_segment_gap }
+    assert issue,result[:issues].inspect
+    assert_equal 0,issue[:stroke_a]
+    assert_equal 1,issue[:stroke_b]
+    assert_equal 'start',issue[:endpoint_a]
+    assert_equal 'interior',issue[:endpoint_b]
+    assert_in_delta 0.05,issue[:distance_mm],1.0e-9
+    assert_equal false,result[:native_connection_supported]
+  end
+
+  def test_endpoint_near_internal_vertex_is_reported_once_with_both_segments
+    records=[
+      {points:[[5.0,0.05,0.0],[5.0,-5.0,0.0]]},
+      {points:[[0.0,0.0,0.0],[5.0,0.0,0.0],[10.0,0.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records,gap_mm:0.1)
+    issues=result[:issues].select { |item| item[:type]==:spatial_endpoint_to_segment_gap }
+    assert_equal 1,issues.length,result[:issues].inspect
+    assert_equal 'vertex',issues.first[:endpoint_b]
+    assert_equal [0,1],issues.first[:segment_b_indices]
+  end
+
+  def test_endpoint_near_outer_endpoint_is_not_duplicated_as_segment_gap
+    records=[
+      {points:[[10.0,0.05,0.0],[10.0,5.0,0.0]]},
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records,gap_mm:0.1)
+    assert_equal 1,result[:issues].length,result[:issues].inspect
+    assert_equal :spatial_endpoint_gap,result[:issues].first[:type]
+  end
+
   def test_zero_length_segment_fails_closed
     records=[{points:[[0.0,0.0,0.0],[0.0,0.0,0.0]]}]
     assert_raises(ArgumentError) { TopologyReview3D.analyze(records) }
