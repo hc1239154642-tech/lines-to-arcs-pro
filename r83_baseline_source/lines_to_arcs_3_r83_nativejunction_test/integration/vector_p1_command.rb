@@ -340,7 +340,13 @@ module LinesToArcs3
       VectorDiagnostics.topology!(topology_selected,edits:@review.edits_for_export)
       @records=selected.map do |record,index|
         if @fallback[index]
-          copy=record.dup;copy[:fit]={accepted:false,reason: :user_forced_fallback}
+          copy=record.dup
+          copy[:fit]={accepted:false,reason: :user_forced_fallback}
+          # Analytic DXF arcs use zero source-discretization error only while
+          # the native ArcCurve is retained. If the user explicitly falls back
+          # to sampled Edges, charge the preview chord bound to the 0.10 mm gate.
+          copy[:vector_flatness_bound_mm]=record[:preview_sampling_bound_mm] if
+            record[:fit] && record[:fit][:algorithm]==:dxf_analytic_circle_exact
           copy
         else
           record

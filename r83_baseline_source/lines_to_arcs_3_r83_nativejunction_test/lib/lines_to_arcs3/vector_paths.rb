@@ -276,8 +276,11 @@ module LinesToArcs3
         endpoint_radii.any? { |point| (Math.sqrt(point.zip(center).sum { |a,b| (a-b)**2 })-radius).abs>1.0e-6 }
 
       handles=segments.map { |segment| segment['source_entity_handle'].to_s }.reject(&:empty?).uniq
-      certificate={certified:true,max_bound_mm:0.0,vertex_max_mm:0.0,
-                   numeric_margin_mm:0.0,certificate: :exact_dxf_analytic_circle_parameters,
+      numeric_scale=[1.0,radius,center.map(&:abs).max || 1.0,
+                     (starts+ends).flatten.map(&:abs).max || 1.0].max
+      numeric_margin=numeric_scale*Float::EPSILON*64.0
+      certificate={certified:true,max_bound_mm:numeric_margin,vertex_max_mm:numeric_margin,
+                   numeric_margin_mm:numeric_margin,certificate: :dxf_analytic_circle_parameters_with_float_margin,
                    source_entity_handles:handles,formal_interval_arithmetic:false}
       {accepted:true,model_type:full ? :closed_circle : :arc,
        output_type:full ? :native_circle : :native_arc,
