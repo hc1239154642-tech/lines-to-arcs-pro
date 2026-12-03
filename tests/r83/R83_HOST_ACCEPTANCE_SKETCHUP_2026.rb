@@ -417,8 +417,13 @@ module LTA_R83_HostAcceptance
         assert!(row['source_document_sha256']=='c'*64,
                 'DXF source segment mapping lost its source document identity')
         scoped_key="#{row['source_document_sha256']}:#{row['source_entity_handle']}"
+        expected_output_ids=output.map(&:persistent_id).sort
         assert!(document_handle_map[scoped_key]==row['imported_edge_persistent_ids'],
                 'document-scoped DXF handle index does not match imported Edge IDs')
+        assert!(document_output_map[scoped_key]==expected_output_ids,
+                'document-scoped DXF handle index does not match recovered output Edge IDs')
+        assert!(handle_output_map[row['source_entity_handle']]==expected_output_ids,
+                'DXF handle index does not match recovered output Edge IDs')
         assert!(row['imported_edge_persistent_ids'].length==1 &&
                 source_persistent_ids.include?(row['imported_edge_persistent_ids'].first),
                 'DXF segment → imported SketchUp Edge persistent_id mapping is invalid')
