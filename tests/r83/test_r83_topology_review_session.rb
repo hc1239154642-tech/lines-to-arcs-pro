@@ -178,9 +178,12 @@ class R83TopologyReviewSessionTest < Minitest::Test
     session=TopologyReviewSession.capture(records,source: :vector_import)
     ids=session[:issues].map { |item| item[:issue_id] }
     assert_equal 3,ids.length
-    decided=TopologyReviewSession.keep_separate(session,[ids[2]],actor:'operator')
-    approved=TopologyReviewSession.approve(decided,ids.first(2),actor:'operator')
-    plan=R83NativeTopology.prepare_batch_reviewed(records,approved,ids.first(2))
+    approved_only=TopologyReviewSession.approve(session,ids.first(2),actor:'operator')
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_batch_reviewed(records,approved_only,ids.first(2))
+    end
+    decided=TopologyReviewSession.keep_separate(approved_only,[ids[2]],actor:'operator')
+    plan=R83NativeTopology.prepare_batch_reviewed(records,decided,ids.first(2))
     assert_equal 2,plan[:junctions].length
     assert_equal [0,1,2],plan[:connected_source_indices]
   end

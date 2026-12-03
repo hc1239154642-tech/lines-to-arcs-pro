@@ -272,8 +272,11 @@ module LinesToArcs3
         next if approved_ids[issue[:id].to_s]
         next if issue[:decision].to_s=='keep_separate'
         pair=[issue[:stroke_a],issue[:stroke_b]].map { |value| Integer(value) rescue nil }
-        next unless pair.all? { |index| index && connected_lookup[index] }
-        assert!(false,"batch graph contains an unapproved or KEEP SEPARATE contact #{issue[:id]}")
+        # Any unresolved contact touching a stroke being rebuilt must be
+        # explicitly approved into this graph or explicitly kept separate.
+        # The other stroke need not itself belong to the graph.
+        next unless pair.any? { |index| index && connected_lookup[index] }
+        assert!(false,"batch graph contains an unreviewed contact #{issue[:id]}")
       end
 
       junctions=plans.each_with_index.map do |plan,index|
