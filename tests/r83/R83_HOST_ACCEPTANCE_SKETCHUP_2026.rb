@@ -75,6 +75,49 @@ module LTA_R83_HostAcceptance
   end
 
 
+  # Two independently approved crossings on one source stroke are
+  # constructed in one native graph and retain source-handle -> Edge IDs.
+  def test_native_multi_junction_batch(model)
+    records=[
+      record([[0.0,0.0,0.0],[10.0,0.0,0.0],[20.0,0.0,0.0]]),
+      record([[5.0,-5.0,0.0],[5.0,5.0,0.0]]),
+      record([[15.0,-5.0,0.0],[15.0,5.0,0.0]])
+    ]
+    records.each_with_index do |item,index|
+      item[:source_path]=index+1
+      item[:source_entity_handles]=["HOST-BATCH-#{index+1}"]
+      item[:source_entity_types]=['LINE']
+    end
+    analysis=LinesToArcs3::TopologyReview.analyze(records)
+    assert!(analysis[:complete],'multi-junction topology analysis incomplete')
+    issues=analysis[:issues]
+    assert!(issues.length==2 && issues.all? { |issue| issue[:type]==:crossing },
+            "expected two approved crossings, got #{issues.inspect}")
+    plan=LinesToArcs3::R83NativeTopology.prepare_batch(
+      records,issues,other_issues:issues)
+    assert!(plan[:junctions].length==2,'batch graph did not retain both junctions')
+    assert!(plan[:connected_source_indices]==[0,1,2],'batch graph source membership mismatch')
+    group,evidence=LinesToArcs3::R83NativeTopology.write!(
+      model.active_entities,plan)
+    assert!(group && group.valid?,'multi-junction native output group invalid')
+    assert!(evidence[:shared_native_vertices] && evidence[:junction_count]==2,
+            'multi-junction native Vertex readback failed')
+    assert!(group.entities.grep(Sketchup::Edge).length==plan[:expected_edge_count],
+            'multi-junction output Edge count mismatch')
+    source_map=JSON.parse(group.get_attribute(
+      'LinesToArcs3 VectorImport','source_handle_to_output_edge_persistent_ids_json').to_s)
+    records.each_with_index do |_item,index|
+      ids=source_map.fetch("HOST-BATCH-#{index+1}")
+      assert!(!ids.empty? && ids.all? do |id|
+        group.entities.grep(Sketchup::Edge).any? { |edge| edge.persistent_id==id }
+      end,"multi-junction source handle HOST-BATCH-#{index+1} has no valid output Edge mapping")
+    end
+    {multi_junction_batch:true,junctions:evidence[:junction_count],
+     edges:evidence[:edge_count],source_handles_mapped:source_map.keys.length}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
   # Exercise the real SketchUp transaction path before the outer host-test
   # operation begins. A forced geometry failure must restore every source Edge.
   def test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
@@ -262,6 +305,7 @@ module LTA_R83_HostAcceptance
     entities = model.active_entities
     before_count = entities.length
     results = {}
+    results[:native_multi_junction_batch] = test_native_multi_junction_batch(model)
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
     results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
