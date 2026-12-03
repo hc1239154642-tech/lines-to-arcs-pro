@@ -6,8 +6,8 @@
 - 集成批次：`LTA-011 R3`
 - 内部构建版本：`3.0.0-beta.12-r8-test.9`
 - 安装包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`
-- 源码提交：`ddc9b05d5787b632a867f038b311a6fd0bce6e28`
-- SHA-256：`a185e87ed3ff12c2c63822c5287658e7a2bd49da5c326b3cf35bcfdaeae4f14c`
+- 源码提交：`7df70d515abddffa9832ddfda6c7adcc7d4420f7`
+- SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`
 
 **发布级别：TEST ONLY。本文是候选构建说明，不是 Stable 正式发布公告。**
 
@@ -32,7 +32,7 @@
 
 | 门禁 | 当前状态 |
 |---|---|
-| GitHub Actions 完整回归 | PASS；[Run 47073737935](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47073737935) |
+| GitHub Actions 完整回归 | PASS；[Run 47074969914](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47074969914) |
 | SketchUp 2026 Windows / Ruby 3.2 安装加载 | NOT RUN |
 | 原生 ArcCurve / Circle / Vertex 回读 | NOT RUN |
 | 2D / 3D 拓扑人工决策与连接安全 | NOT RUN |
