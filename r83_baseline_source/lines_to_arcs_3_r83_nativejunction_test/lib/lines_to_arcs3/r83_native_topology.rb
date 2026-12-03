@@ -226,6 +226,15 @@ module LinesToArcs3
       connected=plans.flat_map { |plan| plan.fetch(:connected_source_indices) }.uniq.sort
       assert!(connected.length<=MAX_BATCH_STROKES,'connected source stroke limit exceeded')
 
+      connected_lookup=connected.to_h { |index| [index,true] }
+      approved_ids=ids.to_h { |id| [id,true] }
+      Array(other_issues).each do |issue|
+        next if approved_ids[issue[:id].to_s]
+        pair=[issue[:stroke_a],issue[:stroke_b]].map { |value| Integer(value) rescue nil }
+        next unless pair.all? { |index| index && connected_lookup[index] }
+        assert!(false,"batch graph contains an unapproved or KEEP SEPARATE contact #{issue[:id]}")
+      end
+
       junctions=plans.each_with_index.map do |plan,index|
         {issue_id:plan.fetch(:issue_id),type:plan.fetch(:type),
          point:plan.fetch(:junction_mm),expected_degree:plan.fetch(:expected_degree),

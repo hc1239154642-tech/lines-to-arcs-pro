@@ -214,6 +214,24 @@ class R83RegressionsTest < Minitest::Test
     assert_match(/coincide/, error.message)
   end
 
+  def test_batch_graph_refuses_unapproved_contact_between_included_strokes
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
+               record([[-10.0, 5.0, 0.0], [10.0, -5.0, 0.0]])]
+    issues = [
+      { id: 'J4001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J4002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    unapproved = [
+      { id: 'J4003', type: :crossing, stroke_a: 1, stroke_b: 2,
+        segment_a: 0, segment_b: 0, choice: :keep_separate }
+    ]
+    error = assert_raises(ArgumentError) do
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues, other_issues: unapproved)
+    end
+    assert_match(/unapproved or KEEP SEPARATE/, error.message)
+  end
+
   def test_batch_graph_refuses_two_contacts_between_same_stroke_pair
     records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
                record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]])]
