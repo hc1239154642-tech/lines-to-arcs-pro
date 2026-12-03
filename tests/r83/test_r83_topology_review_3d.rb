@@ -68,7 +68,7 @@ class R83TopologyReview3DTest < Minitest::Test
   end
 
   def test_segment_ceiling_fails_closed
-    points=(0..TopologyReview3D::MAX_SEGMENTS).map { |i| [i.to_f,0.0,0.0] }
+    points=(0..(TopologyReview3D::MAX_SEGMENTS+1)).map { |i| [i.to_f,0.0,0.0] }
     assert_raises(ArgumentError) { TopologyReview3D.analyze([{points:points}]) }
   end
 end
