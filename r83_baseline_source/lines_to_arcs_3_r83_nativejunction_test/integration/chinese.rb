@@ -7,6 +7,7 @@ module LinesToArcs3
       invalid_chain_topology: '边链连接关系无效', chain_order_failed: '无法排列边链',
       face_boundary_protected: '边属于面的边界，已保护',
       unselected_junction_protected: '边链中部连接未选中的边，已保护',
+      mutation_context_protected: '共享或活动组件定义受保护，已跳过',
       existing_curve_protected: '已有曲线受保护', native_arc_protected: '已有原生圆弧或整圆，已保护',
       partial_curve_protected: '普通曲线只选中了部分边，请选中整条曲线',
       different_edit_context: '边位于其他编辑环境', already_single_edge: '已经是单条直边',
