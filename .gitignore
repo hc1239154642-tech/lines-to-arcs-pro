@@ -1,24 +1,17 @@
+# Local build output
+/dist/
+/tmp/
+
+# Python cache
 __pycache__/
 *.py[cod]
-*.pyo
 .pytest_cache/
+
+# Local/editor/OS files
 .DS_Store
 Thumbs.db
 *.swp
 *.swo
-*.tmp
-*.bak
-.env
-.env.*
-.venv/
-venv/
-node_modules/
-*.skp
-*.skb
 
-# Original source ZIP is archived as verified Git chunks
-/immutable_baselines/Lines_To_Arcs_3.0.0-beta.7_Source.zip
-
-# Local generated build outputs
-/dist/
-/tmp/
+# Local logs
+*.log
