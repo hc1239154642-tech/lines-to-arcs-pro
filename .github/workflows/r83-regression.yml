@@ -113,8 +113,8 @@ jobs:
           notes = notes_path.read_text(encoding="utf-8")
           notes = re.sub(r"- 源码提交：`[0-9a-f]{40}`", f"- 源码提交：`{source}`", notes)
           notes = re.sub(r"- SHA-256：`[0-9a-f]{64}`", f"- SHA-256：`{sha}`", notes)
-          notes = notes.replace("| GitHub Actions 完整回归 | NOT PASS；最近运行失败且无可核验步骤 |",
-                                 f"| GitHub Actions 完整回归 | PASS；[Run {run_id}]({run_url}) |")
+          notes = re.sub(r"\| GitHub Actions 完整回归 \|.*", 
+                           f"| GitHub Actions 完整回归 | PASS；[Run {run_id}]({run_url}) |", notes)
           notes_path.write_text(notes, encoding="utf-8")
           PY
           git config user.name "github-actions[bot]"
