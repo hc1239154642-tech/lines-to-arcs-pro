@@ -278,6 +278,16 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_equal :self_intersection,result[:issues].first[:type]
   end
 
+  def test_planar_long_near_parallel_segments_still_detect_interior_crossing
+    records=[
+      {points:[[0.0,0.0,0.0],[1_000_000_000.0,0.0,0.0]]},
+      {points:[[0.0,1.0,0.0],[1_000_000_000.0,-1.0,0.0]]}
+    ]
+    result=TopologyReview.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :crossing,result[:issues].first[:type]
+  end
+
   def test_planar_adjacent_forward_segments_are_not_a_self_intersection
     records=[{points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[20.0,0.0,0.0]]}]
     result=TopologyReview.analyze(records)

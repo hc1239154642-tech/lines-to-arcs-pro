@@ -93,12 +93,22 @@ class R83TopologyReview3DTest < Minitest::Test
   def test_long_slightly_divergent_segments_are_not_misclassified_as_collinear
     records=[
       {points:[[0.0,0.0,0.0],[1_000_000_000.0,0.0,0.0]]},
-      {points:[[0.0,0.0,0.0],[1_000_000_000.0,2.0,0.0]]}
+      {points:[[0.0,0.0,0.0],[1_000_000_000.0,0.5,0.0]]}
     ]
     result=TopologyReview3D.analyze(records)
     refute result[:issues].any? { |issue| issue[:type]==:spatial_collinear_overlap }
     assert_equal 1,result[:issues].length
     assert_equal :spatial_aligned_endpoints_not_welded,result[:issues].first[:type]
+  end
+
+  def test_long_near_parallel_3d_segments_still_detect_interior_crossing
+    records=[
+      {points:[[0.0,0.0,0.0],[1_000_000_000.0,0.0,0.0]]},
+      {points:[[0.0,1.0,0.0],[1_000_000_000.0,-1.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_crossing,result[:issues].first[:type]
   end
 
   def test_segment_ceiling_fails_closed
