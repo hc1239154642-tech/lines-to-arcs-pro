@@ -18,6 +18,7 @@ module LinesToArcs3
     def add(a,b) = [a[0]+b[0],a[1]+b[1],a[2]+b[2]]
     def scale(a,s) = [a[0]*s,a[1]*s,a[2]*s]
     def dot(a,b) = a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+    def cross3(a,b) = [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
     def length(a) = Math.sqrt(dot(a,a))
     def distance(a,b) = length(sub(a,b))
     def clamp(value) = [[value,0.0].max,1.0].min
@@ -55,6 +56,23 @@ module LinesToArcs3
       ia=a[:segment];ib=b[:segment]
       (ia-ib).abs==1 || (a[:closed] && a[:count]>2 &&
         ((ia==0 && ib==a[:count]-1)||(ib==0 && ia==a[:count]-1)))
+    end
+
+    def collinear_overlap(a,b)
+      u=sub(a[:b],a[:a]);v=sub(b[:b],b[:a]);w=sub(b[:a],a[:a])
+      lu=length(u);lv=length(v)
+      return nil if length(cross3(u,v))>EPS_MM*lu*lv
+      return nil if length(cross3(u,w))>EPS_MM*lu
+      uu=dot(u,u);vv=dot(v,v)
+      t0=dot(w,u)/uu
+      t1=dot(sub(b[:b],a[:a]),u)/uu
+      lo=[0.0,[t0,t1].min].max
+      hi=[1.0,[t0,t1].max].min
+      return nil unless (hi-lo)*lu>EPS_MM
+      param_a=(lo+hi)*0.5
+      point=add(a[:a],scale(u,param_a))
+      param_b=dot(sub(point,b[:a]),v)/vv
+      {point:point,param_a:param_a,param_b:param_b}
     end
 
     # Closest points on two finite 3D segments. Returns [point_a, point_b,
@@ -151,6 +169,17 @@ module LinesToArcs3
             raise ArgumentError,'3D topology pair ceiling exceeded' if visited.length>MAX_PAIRS
             a=segs[i];b=segs[j]
             next if adjacent?(a,b)
+            overlap=collinear_overlap(a,b)
+            if overlap
+              issue!(issues,{
+                type:(a[:stroke]==b[:stroke] ? :spatial_self_intersection : :spatial_collinear_overlap),
+                stroke_a:a[:stroke],stroke_b:b[:stroke],
+                segment_a:a[:segment],segment_b:b[:segment],
+                parameter_a:overlap[:param_a],parameter_b:overlap[:param_b],
+                point_mm:overlap[:point],distance_mm:0.0
+              })
+              next
+            end
             pa,pb,d,s,t=closest_segments(a[:a],a[:b],b[:a],b[:b])
             next if d>EPS_MM
             type=classify(a,b,d,s,t)
@@ -172,18 +201,37 @@ module LinesToArcs3
         endpoints << {stroke:stroke,side:'start',point:TopologyReview.finite_point!(points.first)}
         endpoints << {stroke:stroke,side:'end',point:TopologyReview.finite_point!(points.last)}
       end
+      endpoint_cells=Hash.new { |hash,key| hash[key]=[] }
+      endpoints.each_with_index do |endpoint,index|
+        endpoint_cells[cell_key(endpoint[:point],gap_mm)] << index
+      end
+      endpoint_pairs=0
+      seen_endpoint_pairs={}
       endpoints.each_with_index do |a,i|
-        ((i+1)...endpoints.length).each do |j|
-          b=endpoints[j]
-          next if a[:stroke]==b[:stroke]
-          d=distance(a[:point],b[:point])
-          next unless d>EPS_MM && d<=gap_mm
-          issue!(issues,{
-            type: :spatial_endpoint_gap,stroke_a:a[:stroke],stroke_b:b[:stroke],
-            segment_a:nil,segment_b:nil,endpoint_a:a[:side],endpoint_b:b[:side],
-            point_mm:scale(add(a[:point],b[:point]),0.5),
-            distance_mm:d.round(9)
-          })
+        cx,cy,cz=cell_key(a[:point],gap_mm)
+        (-1..1).each do |dx|
+          (-1..1).each do |dy|
+            (-1..1).each do |dz|
+              endpoint_cells[[cx+dx,cy+dy,cz+dz]].each do |j|
+                next if i>=j
+                key=[i,j]
+                next if seen_endpoint_pairs[key]
+                seen_endpoint_pairs[key]=true
+                endpoint_pairs+=1
+                raise ArgumentError,'3D endpoint pair ceiling exceeded' if endpoint_pairs>MAX_PAIRS
+                b=endpoints[j]
+                next if a[:stroke]==b[:stroke]
+                d=distance(a[:point],b[:point])
+                next unless d>EPS_MM && d<=gap_mm
+                issue!(issues,{
+                  type: :spatial_endpoint_gap,stroke_a:a[:stroke],stroke_b:b[:stroke],
+                  segment_a:nil,segment_b:nil,endpoint_a:a[:side],endpoint_b:b[:side],
+                  point_mm:scale(add(a[:point],b[:point]),0.5),
+                  distance_mm:d.round(9)
+                })
+              end
+            end
+          end
         end
       end
 
