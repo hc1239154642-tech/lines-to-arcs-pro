@@ -1,6 +1,6 @@
 # LTA-011｜DXF 导入、拓扑焊接与原生曲线恢复｜R83 集中开发计划
 
-- 计划版本：R1.0
+- 计划版本：R3.0（持续修订）
 - 日期：2026-12-03
 - 唯一产品基线：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
 - 集成起点：`c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
@@ -385,3 +385,49 @@ flowchart TD
 - 同一 stroke pair 存在其他未处理接触时，沿用 R83 原有拒绝规则，不因批准一个 issue 自动放行其余接触。
 - 保留旧 prepare API 兼容，统一新流程采用 session → explicit approval → prepare_reviewed → transactional write。
 - 测试覆盖未批准、未知 ID、过期 session、成功预构建。
+
+
+## 19. R3 多支线集中推进与收束结果
+
+本轮采用三条真实 Git 开发支线，不把模拟角色说成独立 Agent：
+- review bridge：人工审核、共享决定、中文交互。
+- spatial review：3D 空间拓扑分类与数值/复杂度保护。
+- test package：TEST RBZ 构建、身份清单、实机验收清单。
+
+三支线在共同 beta.12 R83 基线上阶段性合并，集成分支保持唯一写入点。失败支线不阻塞其余支线；所有改动通过集成分支统一收束。
+
+### R3 已完成源码项
+1. 2D/3D 审核共用稳定 issue ID、输入指纹和审计记录。
+2. Group Recovery 与 Vector P1 支持逐项人工审核；N/P 浏览、T 详情、K 保持分离、B 撤销。
+3. 当前问题位置高亮、中文分类、3D C 连接禁用。
+4. 3D 精确空间分类，不用 XY 投影代替空间关系；不提供 3D 自动焊接。
+5. 2D/3D 相邻回折自相交识别。
+6. 3D 大尺度数值容差改为无量纲角度判定。
+7. Batch graph 对任何触及重建 stroke 的未审核接触执行 fail-closed。
+8. 新增对应 Ruby 回归和 SketchUp 2026 Host Acceptance 用例。
+
+### R3 质量门禁
+- 源码存在、接口接通、测试用例存在：已提交。
+- 完整 Ruby/Python 执行：NOT RUN（GitHub Runner 尚未分配）。
+- SketchUp 2026 Windows：NOT RUN。
+- 原生 ArcCurve/Vertex/Face 回读：NOT RUN。
+- Undo/Redo、事务故障注入、保存重开：NOT RUN。
+- 本轮 R3 RBZ：NOT BUILT。
+
+### 第一轮实机测试包门槛
+必须由 `scripts/build_r83_test_rbz.py` 从指定 beta.12 R83 源码树构建，并同时产出：
+- RBZ 安装文件；
+- SHA-256；
+- manifest；
+- BUILD-IDENTITY；
+- SketchUp 2026 宿主验收脚本；
+- 第一轮中文测试清单。
+
+完整自动回归执行通过、包内回读通过后，才交付第一轮测试包。禁止使用旧 `releases/` 包替代。
+
+### 实机测试分三轮
+- **Host Round 1｜安装与兼容**：安装身份、中文菜单/图标、启动、基础 Edge/位图/矢量入口、旧功能不回退。
+- **Host Round 2｜真实几何**：DXF ARC/CIRCLE/Bulge、混合 LINE+ARC、Group/Component、2D/3D 拓扑审核、ArcCurve/Vertex/来源映射。
+- **Host Round 3｜破坏性与持久化**：故障注入、整体事务回滚、Undo/Redo、保存关闭重开、属性与审核 JSON 回读。
+
+每轮发现的问题进入独立缺陷清单，先缩小失败案例再整改回归；三轮均完成后再做最终发布审查。

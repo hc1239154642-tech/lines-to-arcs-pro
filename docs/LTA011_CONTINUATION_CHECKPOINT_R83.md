@@ -1,12 +1,12 @@
 # LTA-011 R83｜Continuation Checkpoint
 
 - Checkpoint date: 2026-12-03
-- State: R1_SOURCE_IMPLEMENTED / FULL_REPO_TESTS_NOT_RUN / HOST_NOT_VERIFIED
+- State: R3_SOURCE_INTEGRATED / CI_RUNNER_NOT_STARTED / HOST_NOT_VERIFIED / TEST_RBZ_NOT_BUILT
 - Product baseline: `Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `6769a653a1755e53be8e16470b6db64d843618e6`
+- Current source checkpoint: `a955f983a4416bdc0836db9ddcbbdedd2d876c97`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -127,3 +127,54 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 未批准 issue、未知 issue ID、审核后几何变化均在几何写入前拒绝。
 - 旧 `prepare` 保留，避免破坏既有 R83 测试/调用兼容；新统一流程使用 `prepare_reviewed`。
 - 新增纯 Ruby 与 SketchUp 2026 Host Acceptance 对应测试，覆盖批准门禁、稳定 ID 和 stale snapshot。
+
+
+## R3：多支线集中合并后的源码状态（2026-12-03）
+
+### 分支收束
+- R3 review bridge、spatial review、TEST package 三条开发支线已按共同 beta.12 R83 起点完成阶段性合并。
+- 集成分支：`feature/lta011-dxf-recovery-r83`。
+- 本轮集成提交：`a955f983a4416bdc0836db9ddcbbdedd2d876c97`。
+- PR #8 保持 Draft / TEST-only；不合入 Stable。
+
+### R3 源码增量
+1. **3D 空间拓扑只读分类**：不投影到 XY、不自动焊接，区分空间交叉、T 字、顶点交叉、端点间隙、共线重叠、自相交；有 segment / pair / grid / issue 上限，超限 fail closed。
+2. **2D/3D 相邻回折检查**：相邻线段的正常公共顶点仍忽略；正长度共线回折现在报告自相交。
+3. **数值阈值修正**：3D 共线方向判断采用无量纲角度容差；最近线段平行判定采用 sin² 角度阈值，不再将长度容差直接用于角度判断。
+4. **统一人工审核 UI**：P1 矢量导入与 Group/Component 恢复显示中文分类、稳定 Issue ID、当前问题位置；支持 N/P、T、K、B；3D 明确禁用 C 连接。
+5. **审核审计持久化**：审核会话、决定记录写入输出 Edge 属性；Undo/Redo 与几何变更重新审核机制保留。
+6. **多连接点门禁加强**：批量图中所有触及待重建 stroke 的其他接触必须已批准进入同一连接图，或明确 KEEP SEPARATE；不允许因另一端 stroke 未进入图而漏审。
+7. **第一轮安装包构建**：构建脚本以仓库指定 beta.12 R83 RBZ 为不可变基线，核验版本、中文错误标签、图标、源码清单、基线 SHA-256、包内回读和 BUILD-IDENTITY。
+8. **第一轮实机清单**：已包含安装身份核验、P0 兼容、DXF/PDF/SVG、拓扑、Group/Component、Undo/Redo、故障注入、保存重开及证据记录。
+
+### 新增测试用例（SOURCE_PRESENT / NOT_RUN）
+- 2D 相邻回折与正常连续线段。
+- 3D 相邻回折与正常连续线段。
+- 超大坐标下微小夹角不能误判共线重叠。
+- 连接图外部的未审核接触必须阻止 batch prepare。
+- 明确 KEEP SEPARATE 后允许安全的混合连接结果。
+- 3D 连接请求拒绝、只读分类和人工保持分离。
+- 中文分类与当前问题高亮已加入宿主测试清单。
+
+### 当前自动化执行证据
+- 最新集成提交的 R83 workflow：失败发生在 Runner 分配前。
+- GitHub job 记录：`runner_id=0`、`runner_name=""`、`steps=[]`。
+- 同一提交的通用 Python/Ruby workflow 也出现相同现象。
+- 对先前失败任务执行过重试，仍未进入任何 step。
+- 分类：`RUNNER_NOT_STARTED / NOT_RUN`，不能归类为源码测试失败，也不能归类为 PASS。
+- 完整 Ruby/Python 回归、SketchUp 2026 Windows 宿主运行、真实 ArcCurve/Vertex 回读仍未执行。
+
+### 第一轮实机包状态
+- 构建脚本：SOURCE_PRESENT。
+- 安装清单：SOURCE_PRESENT。
+- GitHub Actions 构建步骤：SOURCE_PRESENT。
+- 本轮 RBZ：NOT_BUILT。
+- SHA-256 / manifest / build identity：NOT_GENERATED。
+- 不允许拿 `releases/` 中的旧基线包冒充本轮 R3 包。
+
+### 后续连续推进顺序
+1. 收束 R3 源码，完成三轮静态审查和测试契约核对。
+2. 恢复真实 Runner 执行；完整 Python/Ruby 测试通过后生成 RBZ。
+3. 校验 RBZ、SHA-256、manifest、Build Identity 和安装清单一一对应。
+4. 提供第一轮真实安装包，开始 SketchUp 2026 实机测试。
+5. 按第一轮失败案例继续整改；不把实机测试中的 FAIL/NOT RUN 核销。

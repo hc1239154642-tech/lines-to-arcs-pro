@@ -1,8 +1,19 @@
 # Lines To Arcs 3.0 · SketchUp 智能曲线重建
 
-**中文** · [English](README.en.md) · **LTA-011 P1 Round3 / TEST** · **SketchUp 2026 Windows 实机未验收**
+**中文** · [English](README.en.md) · **LTA-011 R3 / TEST ONLY** · **唯一基线：beta.12 R83** · **SketchUp 2026 Windows 实机未验收**
 
 > 将 SketchUp 分段线、图片线稿和 PDF/SVG/DXF 矢量路径，尽可能安全地转换为**原生圆弧、圆或可编辑曲线**；对未知尺度、错误拓扑和无法证明的几何保持拒绝，不靠忽略漏线提高成功率。
+
+## 当前 R83 开发状态（2026-12-03）
+
+- **唯一产品基线**：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST`。
+- **集成分支**：`feature/lta011-dxf-recovery-r83`。
+- **当前源码检查点**：`a955f983a4416bdc0836db9ddcbbdedd2d876c97`。
+- **PR #8**：Draft / TEST-only。
+- R3 的 2D/3D 拓扑审核、人工决定、空间分类、批量连接门禁、TEST 包构建脚本和实机清单已进入集成分支。
+- **本轮 R3 RBZ 尚未构建**。GitHub Actions jobs 在 Runner 分配前结束（`runner_id=0`、`steps=[]`），完整自动回归未执行。
+- `releases/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST.rbz` 是指定的不可变基线包，不含本轮 R3 全部修改；**不要把它当作本轮实机测试包安装验收**。
+- 第一轮实机包必须由 R83 专用构建流程生成，并同时提供 RBZ、SHA-256、manifest、BUILD-IDENTITY、宿主脚本和中文测试清单。
 
 ## ✨ 为什么做这个插件？
 
@@ -14,22 +25,23 @@
 
 | 要找的内容 | 仓库内准确位置 |
 |---|---|
-| SVG / DXF 可见性提取修复 | [vector_p1_extract.py](lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py) |
-| SVG / DXF 边界回归测试 | [test_round3_geometry_boundaries.py](tests/test_round3_geometry_boundaries.py) |
-| 真实文件提取回归 | [test_vector_p1_extract.py](tests/test_vector_p1_extract.py) |
-| 本轮缺陷根因与未关闭事项 | [VISIBILITY_EXTRACTION_REVIEW_ZH.md](docs/VISIBILITY_EXTRACTION_REVIEW_ZH.md) |
-| 当前已提交的安装包（旧版 TEST） | [releases/](releases/) |
+| beta.12 R83 DXF 解析器 | [R83 vector_p1_extract.py](r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/tools/vector_p1_extract.py) |
+| 2D/3D 拓扑审核 | [TopologyReview / TopologyReview3D](r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib/lines_to_arcs3/) |
+| R83 Ruby 回归 | [tests/r83](tests/r83/) |
+| 第一轮实机测试清单 | [LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md](docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md) |
+| TEST RBZ 构建器 | [build_r83_test_rbz.py](scripts/build_r83_test_rbz.py) |
 | GitHub 自动化测试 | [Actions](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions) |
 
-**版本对应提醒：** 修复源码已进入 `main` 并有 CI 通过记录；`releases/` 内现有 Round3 TEST RBZ 尚未针对本轮修复重新打包及回读核验。不能以旧安装包代替新源码的实机验收。
+**版本对应提醒：** `releases/` 中的同名 beta.12 R83 RBZ 只作为不可变基线。R3 新源码的安装包尚未生成；在自动回归真正执行并通过、RBZ 构建回读完成前，不提供旧包替代。
 
 ## 🚀 快速安装（Windows / SketchUp 2026）
 
-1. 在 [GitHub 仓库](https://github.com/hc1239154642-tech/lines-to-arcs-pro) 中下载 `releases/` 的 **Round3 TEST RBZ**。
-2. 在 SketchUp **扩展程序管理器 → 安装扩展程序**，选择 RBZ。**先禁用其他 Lines To Arcs 版本并重启**；不同 TEST 版仍共享 `LinesToArcs3` Ruby 命名空间。
-3. **使用测试 SKP 副本**，勿在唯一生产模型中试用。
-4. 矢量 PDF / SVG / DXF 路线使用**外部 Python 3 适配器**；根据所选格式安装对应 `pymupdf` / `ezdxf` 依赖（不随 RBZ 捆绑，许可证需自行核实）。
-5. 打开 `Import Vector PDF / SVG / DXF [P1 TEST]`；需要诊断时点击 **Export Vector Diagnostic Log**，P1 预览中可按 **L**。
+**当前暂不安装旧包进行 R3 验收。** 第一轮 R3 TEST RBZ 尚未构建，待 Actions 产出真实 artifact 后，再按随包清单执行：
+1. 核验 RBZ、SHA-256、manifest 与 BUILD-IDENTITY 的提交号一致。
+2. 关闭 SketchUp，备份并移出其他同名 Lines To Arcs 测试版本，避免共享 Ruby 命名空间冲突。
+3. 使用 SketchUp **扩展程序管理器 → 安装扩展程序**安装 R3 RBZ。
+4. 使用测试 SKP 副本，勿在唯一生产模型中试用。
+5. 按随包的 `R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb` 和中文测试清单逐项记录 PASS / FAIL / NOT RUN / BLOCKED。
 
 详细见 [Windows 安装与故障排查](docs/INSTALL_WINDOWS_ZH.md)。
 
@@ -85,9 +97,7 @@ Hybrid 拟合 + strict 端点 + reject 异常
 
 ## 🧪 运行测试与区分证据
 
-R83 当前 R2 宿主验收脚本额外包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
-
-R83 当前 R2 宿主验收脚本额外包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
+R83 当前宿主验收脚本包含事务故障注入：在真实几何创建后强制抛错，检查 SketchUp 操作回滚、原始 Edge 几何与属性恢复；随后执行正常事务替换并检查属性继承。该用例必须在 SketchUp 2026 Windows 实机运行，纯 Ruby CI 不会执行宿主 API。
 
 ```powershell
 # 在仓库根目录；Python 3 / Ruby 环境须自行安装

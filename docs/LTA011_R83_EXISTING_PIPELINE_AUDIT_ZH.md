@@ -218,3 +218,29 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - 未批准、未知 ID、输入快照失效全部在写入前拒绝。
 - 保留原 `prepare` 低层兼容入口；统一审核流程应走 `prepare_reviewed`。
 - 新增 Ruby 单测和 SketchUp 2026 Host Acceptance 纯逻辑用例。
+
+
+## 17. R3 多支线合并审计（2026-12-03）
+
+### 17.1 已合并内容
+- R3 review bridge：共享审核会话与人工逐项决定、KEEP SEPARATE 审计、决定撤销后重新同步。
+- R3 spatial review：只读 3D 空间分类，不进行 XY 投影或自动焊接。
+- R3 test package：beta.12 R83 专用 TEST RBZ 构建器、SHA-256/manifest/BUILD-IDENTITY、第一轮宿主清单。
+- 集成分支最新源码提交：`a955f983a4416bdc0836db9ddcbbdedd2d876c97`。
+
+### 17.2 本轮审查发现并修复
+1. 相邻折线回折会被 adjacency 规则跳过：2D/3D 均改为先识别正长度共线重叠，再忽略普通相邻公共顶点。
+2. 3D 共线判断把毫米误差阈值用于角度量纲：改为无量纲 `PARAM_EPS`；最近线段平行判定改为 `sin²(theta)` 比较。
+3. Batch graph 原先只阻止两端都属于连接图的未审核接触：改为任何一端触及待重建 stroke 都必须已批准或明确 KEEP SEPARATE。
+4. Group Recovery 与 Vector P1 的问题分类改为中文，当前问题位置增加预览高亮；3D 连接请求明确拒绝。
+
+### 17.3 验证状态
+- 新增 2D/3D 回归用例已写入仓库：SOURCE_PRESENT / NOT_RUN。
+- 最新 GitHub Actions jobs 均在 Runner 分配前失败：`runner_id=0`、空 runner、零 steps。
+- 未将 Runner 故障标为源码 FAIL 或 PASS。
+- 未完成完整 Ruby/Python 回归。
+- 未完成 SketchUp 2026 Windows 实机验收。
+- 未构建本轮 RBZ；现有旧 RBZ 不得用于核验 R3 源码。
+
+### 17.4 审计结论
+R3 的源码接线和测试用例已进入统一集成分支，但仍处于 `SOURCE_INTEGRATED / EXECUTION_BLOCKED`。本轮不能核销为质量验收通过。第一轮实机测试的前置条件是获得真实构建、身份校验完整的 R3 TEST RBZ。
