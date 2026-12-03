@@ -19,11 +19,11 @@
 ## 当前安装包
 
 - [直接下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
-- SHA-256：`25c4f0357daa52344a3081adc5ce9a74997c675bb3dbf8396af2c658c8d1ec42`
-- [SHA-256 校验文件](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.sha256)
-- [构建 Manifest](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz.manifest.json)
+- SHA-256：`a185e87ed3ff12c2c63822c5287658e7a2bd49da5c326b3cf35bcfdaeae4f14c`
+- [SHA-256 校验文件](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.sha256)
+- [构建 Manifest](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.manifest.json)
 
-安装包对应源码提交：`d61020345a7982b122e692a7d8f328785f6f0986`。
+安装包对应源码提交：`ddc9b05d5787b632a867f038b311a6fd0bce6e28`。
 
 ## 安装
 
@@ -59,7 +59,7 @@ Ruby 回归命令及构建身份检查以 `.github/workflows/r83-regression.yml`
 ## 发布状态与验收边界
 
 - R3 RBZ 已完成包内条目回读及 CRC32 检查；该检查只证明 ZIP 制品结构可读。
-- 最近一次 GitHub Actions：[成功运行 47073737935](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47073737935)；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。
+- 最近一次 GitHub Actions：[成功运行 47074693645](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/47074693645)；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。
 - SketchUp 2026 Windows 宿主验收尚未完成。ArcCurve / Circle / Vertex、DXF 来源追溯、Group / Component、事务回滚、Undo / Redo、保存重开仍需按清单实测。
 - 在 CI 真实运行通过、P0 与事务/保存门禁关闭、独立复审和 SketchUp 2026 Windows 实机验收完成之前，版本保持 `TEST ONLY`，不发布 Stable。
 

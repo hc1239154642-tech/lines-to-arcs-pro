@@ -27,7 +27,7 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 4. 将结果与 `.sha256` 文件逐字比对，并核对 manifest 中的 `package_sha256` 与 `package_bytes`。
 5. 使用 7-Zip 打开 RBZ，在 `lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json` 读取内嵌构建身份，核对：
    - `classification = TEST ONLY`
-   - `source_commit = d61020345a7982b122e692a7d8f328785f6f0986`
+   - `source_commit = ddc9b05d5787b632a867f038b311a6fd0bce6e28`
    - `source_baseline_rbZ` 指向 beta.12 R83 基线
    - `source_baseline_sha256` 与 manifest 一致
    - `host_acceptance` 明确为 REQUIRED
