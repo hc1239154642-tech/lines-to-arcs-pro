@@ -143,7 +143,7 @@ module LinesToArcs3
       @topology=@review.issues
       @topology_session_records=@records
       @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
-      raise "topology review session blocked: #{@topology_session[:detail]}" unless @topology_session[:status]==:reviewed
+      raise "topology review session blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
       @junctions=JunctionDecisions.new(@topology,stable_issues:@topology_session[:issues])
       @issue_cursor=1
       VectorDiagnostics.topology!(@topology)
@@ -153,7 +153,7 @@ module LinesToArcs3
       prior=@junctions.all.any? { |issue| issue[:choice]!=:undecided }
       @topology_session_records=@records
       @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
-      raise "topology review refresh blocked: #{@topology_session[:detail]}" unless @topology_session[:status]==:reviewed
+      raise "topology review refresh blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
       @junctions.reset!(@topology,stable_issues:@topology_session[:issues])
       @issue_cursor=1
       VectorDiagnostics.junctions!(@junctions.snapshot)
@@ -289,6 +289,9 @@ module LinesToArcs3
       end
       omitted=Array(@data['manual_exclusions']).map { |entry| entry[:index] || entry['index'] }
       pages=Array(@data['selected_pages']).join(',')
+      topology_mode_note=@topology_session[:status]==:reviewed_3d ?
+        '三维空间拓扑仅作只读分类，连接请求禁用，必须保持分离。' :
+        '平面连接须逐项审核并通过全局图检查，歧义点保持分离。'
       answer="导入 #{@data['source_format'].to_s.upcase} 矢量文件，页码：#{pages}。" \
         "#{retained}/#{@original_stroke_count || @records.length} 条描边路径已选中。 " \
         "#{actual_arcs} 条原生圆弧候选。\n" \
@@ -299,7 +302,7 @@ module LinesToArcs3
         "连接检查：#{Chinese.counts(@topology[:counts])}。 " \
         "#{TopologyReviewSession.summary(@topology_session)}\n" \
         "已人工审核 #{@data['junction_reviewed_count'] || 0} 个问题。 " \
-        "已审核连接点按同一平面直线拓扑构建；多个连接点须通过全局图检查，歧义点保持分离。\n" \
+        "#{topology_mode_note}\n" \
         "手动对齐 #{@review.edits.size} 处，提交时会重新核算误差预算。\n" \
         "图纸实物精度尚未验证。\n" \
         "确认创建独立的导入群组？"
@@ -334,7 +337,7 @@ module LinesToArcs3
       @forced_fallback_count=selected.count { |_,index| @fallback[index] }
       # Audit the *selected* geometry, not omitted paths. Refuse an
       # unreviewable selection rather than silently discarding intersections.
-      topology_selected=TopologyReview.analyze(selected.map(&:first))
+      topology_selected=TopologyReviewSession.analysis(selected.map(&:first))
       @topology=topology_selected
       @data['manual_topology_edits']=@review.edits_for_export
       requests=@junctions.connect_requests
@@ -368,7 +371,7 @@ module LinesToArcs3
       # issue IDs are source-derived, so decisions survive exclusion of unrelated paths.
       @topology_session_records=@records
       @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
-      raise "selected topology review blocked: #{@topology_session[:detail]}" unless @topology_session[:status]==:reviewed
+      raise "selected topology review blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
       if requests.any?
         selected_original_indices=selected.map(&:last)
         indices=selected_original_indices.each_with_index.to_h
