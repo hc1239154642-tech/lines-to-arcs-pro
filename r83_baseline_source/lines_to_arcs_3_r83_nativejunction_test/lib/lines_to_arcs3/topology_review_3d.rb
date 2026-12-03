@@ -61,7 +61,10 @@ module LinesToArcs3
     def collinear_overlap(a,b)
       u=sub(a[:b],a[:a]);v=sub(b[:b],b[:a]);w=sub(b[:a],a[:a])
       lu=length(u);lv=length(v)
-      return nil if length(cross3(u,v))>EPS_MM*lu*lv
+      # Cross-product magnitude is mm²; normalize by both segment lengths
+      # with a dimensionless angular tolerance. EPS_MM here would scale with
+      # drawing size and can misclassify long, slightly divergent segments.
+      return nil if length(cross3(u,v))>PARAM_EPS*lu*lv
       return nil if length(cross3(u,w))>EPS_MM*lu
       uu=dot(u,u);vv=dot(v,v)
       t0=dot(w,u)/uu
@@ -83,7 +86,9 @@ module LinesToArcs3
       raise ArgumentError,'nonfinite 3D segment metric' unless [aa,bb,cc,dd,ee].all?(&:finite?)
       raise ArgumentError,'degenerate 3D segment' if aa<=EPS_MM*EPS_MM || cc<=EPS_MM*EPS_MM
       denominator=aa*cc-bb*bb
-      s=if denominator.abs>EPS_MM*EPS_MM*aa*cc
+      # denominator/(aa*cc) is sin²(theta), so the threshold must be
+      # dimensionless rather than a length tolerance squared.
+      s=if denominator.abs>(PARAM_EPS*PARAM_EPS)*aa*cc
           clamp((bb*ee-cc*dd)/denominator)
         else
           0.0
@@ -168,7 +173,7 @@ module LinesToArcs3
             visited[key]=true
             raise ArgumentError,'3D topology pair ceiling exceeded' if visited.length>MAX_PAIRS
             a=segs[i];b=segs[j]
-            next if adjacent?(a,b)
+            adjacent=adjacent?(a,b)
             overlap=collinear_overlap(a,b)
             if overlap
               issue!(issues,{
@@ -180,6 +185,10 @@ module LinesToArcs3
               })
               next
             end
+            # Consecutive polyline segments normally meet at their shared
+            # vertex and are ignored. A collinear backtrack/overlap is not a
+            # normal adjacency and was handled above as a self-intersection.
+            next if adjacent
             pa,pb,d,s,t=closest_segments(a[:a],a[:b],b[:a],b[:b])
             next if d>EPS_MM
             type=classify(a,b,d,s,t)

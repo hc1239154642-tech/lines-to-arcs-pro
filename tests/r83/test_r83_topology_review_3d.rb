@@ -77,6 +77,30 @@ class R83TopologyReview3DTest < Minitest::Test
     assert_raises(ArgumentError) { TopologyReview3D.analyze(records) }
   end
 
+  def test_adjacent_collinear_backtrack_is_a_self_intersection
+    records=[{points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[5.0,0.0,0.0]]}]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_self_intersection,result[:issues].first[:type]
+  end
+
+  def test_adjacent_collinear_forward_segments_remain_normal
+    records=[{points:[[0.0,0.0,0.0],[10.0,0.0,0.0],[20.0,0.0,0.0]]}]
+    result=TopologyReview3D.analyze(records)
+    assert_empty result[:issues]
+  end
+
+  def test_long_slightly_divergent_segments_are_not_misclassified_as_collinear
+    records=[
+      {points:[[0.0,0.0,0.0],[1_000_000_000.0,0.0,0.0]]},
+      {points:[[0.0,0.0,0.0],[1_000_000_000.0,2.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    refute result[:issues].any? { |issue| issue[:type]==:spatial_collinear_overlap }
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_aligned_endpoints_not_welded,result[:issues].first[:type]
+  end
+
   def test_segment_ceiling_fails_closed
     points=(0..(TopologyReview3D::MAX_SEGMENTS+1)).map { |i| [i.to_f,0.0,0.0] }
     assert_raises(ArgumentError) { TopologyReview3D.analyze([{points:points}]) }
