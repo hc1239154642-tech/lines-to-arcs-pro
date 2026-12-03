@@ -1,44 +1,126 @@
 name: R83 source regressions and TEST RBZ
 on:
   push:
-    branches: [fix/r83-baseline-source-recovery]
+    branches: [main, fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
   pull_request:
-    branches: [main]
+    branches: [main, fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   r83-regressions:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install vector parser test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: Python SVG, PDF and DXF extraction regressions
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.3'
-      - name: Syntax check exact recovered R83 Ruby source
+          ruby-version: '3.2'
+      - name: Syntax check exact recovered R83 Ruby source and tests
         shell: bash
         run: |
           set -euo pipefail
-          while IFS= read -r -d '' file; do ruby -c "$file" >/dev/null; done < <(find r83_baseline_source -type f -name '*.rb' -print0)
-      - name: Syntax check SketchUp 2026 host acceptance script
-        run: ruby -c tests/r83/R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb
+          while IFS= read -r -d '' file; do ruby -c "$file" >/dev/null; done < <(find r83_baseline_source tests -type f -name '*.rb' -print0)
+      - name: Vector path mathematical regressions
+        run: ruby tests/test_vector_paths.rb
+      - name: Vector path adversarial mathematical regressions
+        run: ruby tests/test_vector_p1_mathematics.rb
       - name: R83 targeted regression tests
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_regressions.rb
       - name: L01-L08 geometry and integration regressions
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_l01_l08_geometry.rb
+      - name: R83 analytic DXF curve preservation regression
+        run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_vector_paths_analytic.rb
+      - name: Shared topology review session regression
+        run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_session.rb
+      - name: 3D spatial topology review regression
+        run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_3d.rb
       - name: Collector 25-point contract regression
         run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
-      - name: Verify R83 source version, Chinese labels and icons
+      - name: Bind host checklist to exact source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          path = Path("docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md")
+          text = path.read_text(encoding="utf-8")
+          text, count = re.subn(
+              r"`source_commit = [0-9a-f]{40}`",
+              "`source_commit = " + os.environ["GITHUB_SHA"] + "`",
+              text,
+          )
+          if count != 1:
+              raise SystemExit(f"expected one source_commit identity field, found {count}")
+          path.write_text(text, encoding="utf-8")
+          PY
+      - name: Verify R83 source version, Chinese labels, icons and R3 host checklist
         run: python scripts/build_r83_test_rbz.py
-      - name: Upload beta.12 R83 L01-L08 R2 TEST package
+      - name: Upload beta.12 R83 L01-L08 R3 TEST package
         uses: actions/upload-artifact@v4
         with:
-          name: Lines-To-Arcs-beta12-R83-L01-L08-R2-ZH-TEST
+          name: Lines-To-Arcs-beta12-R83-L01-L08-R3-ZH-TEST
           path: |
             dist/*.rbz
             dist/*.sha256
             dist/*.manifest.json
             dist/BUILD-IDENTITY.json
             dist/R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb
+            dist/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish CI-verified R3 TEST package to the integration branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/lta011-dxf-recovery-r83'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE_BASE="Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3"
+          cp dist/*.rbz artifacts/
+          cp dist/*.sha256 artifacts/
+          cp dist/*.manifest.json artifacts/
+          cp dist/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md docs/
+          git rm -f "artifacts/${PACKAGE_BASE}.rbz.sha256" "artifacts/${PACKAGE_BASE}.rbz.manifest.json" || true
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          name = "Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3"
+          manifest = json.loads(Path(f"artifacts/{name}.manifest.json").read_text(encoding="utf-8"))
+          sha = manifest["package_sha256"]
+          source = manifest["source_commit"]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          run_url = f"https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/{run_id}"
+          raw = f"https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts"
+          readme_path = Path("README.md")
+          readme = readme_path.read_text(encoding="utf-8")
+          readme = re.sub(r"- SHA-256：`[0-9a-f]{64}`", f"- SHA-256：`{sha}`", readme)
+          readme = re.sub(r"安装包对应源码提交：`[0-9a-f]{40}`。", f"安装包对应源码提交：`{source}`。", readme)
+          readme = re.sub(r"https://raw\.githubusercontent\.com/[^\s)]+\.rbz\.sha256", f"{raw}/{name}.sha256", readme)
+          readme = re.sub(r"https://raw\.githubusercontent\.com/[^\s)]+\.rbz\.manifest\.json", f"{raw}/{name}.manifest.json", readme)
+          readme = re.sub(r"- 最近一次 GitHub Actions：.*", f"- 最近一次 GitHub Actions：[成功运行 {run_id}]({run_url})；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。", readme)
+          readme_path.write_text(readme, encoding="utf-8")
+          notes_path = Path("docs/RELEASE_NOTES_R3_TEST_ZH.md")
+          notes = notes_path.read_text(encoding="utf-8")
+          notes = re.sub(r"- 源码提交：`[0-9a-f]{40}`", f"- 源码提交：`{source}`", notes)
+          notes = re.sub(r"- SHA-256：`[0-9a-f]{64}`", f"- SHA-256：`{sha}`", notes)
+          notes = re.sub(r"\| GitHub Actions 完整回归 \|.*", 
+                           f"| GitHub Actions 完整回归 | PASS；[Run {run_id}]({run_url}) |", notes)
+          notes_path.write_text(notes, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts/*.rbz artifacts/*.sha256 artifacts/*.manifest.json docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md README.md docs/RELEASE_NOTES_R3_TEST_ZH.md
+          if ! git diff --cached --quiet; then
+            git commit -m "build(r3): publish CI-verified TEST package"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi

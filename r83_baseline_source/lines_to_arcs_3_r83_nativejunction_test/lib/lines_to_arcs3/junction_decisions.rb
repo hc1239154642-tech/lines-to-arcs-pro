@@ -6,29 +6,53 @@ module LinesToArcs3
   class JunctionDecisions
     CHOICES = [:keep_separate, :connect].freeze
     CONNECTABLE = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :aligned_endpoints_not_welded].freeze
+    # Exact aligned endpoints are safe to keep separate by default. They remain
+    # CONNECTABLE, but R83NativeTopology still requires an explicit approval
+    # before any native weld is planned.
     REVIEW_REQUIRED = [:crossing, :t_junction, :vertex_crossing, :vertex_t_junction, :self_intersection,
-                       :collinear_overlap, :endpoint_gap].freeze
+                       :collinear_overlap, :endpoint_gap,
+                       :spatial_crossing, :spatial_t_junction,
+                       :spatial_vertex_t_junction, :spatial_vertex_crossing,
+                       :spatial_aligned_endpoints_not_welded, :spatial_endpoint_gap,
+                       :spatial_endpoint_to_segment_gap,
+                       :spatial_collinear_overlap, :spatial_self_intersection].freeze
     attr_reader :revision
 
-    def initialize(analysis)
+    def initialize(analysis, stable_issues: nil)
       @revision = 0
       @history = []
-      reset!(analysis, initial:true)
+      reset!(analysis, initial:true, stable_issues:stable_issues)
     end
 
-    def reset!(analysis, initial:false)
+    def reset!(analysis, initial:false, stable_issues: nil)
       raise ArgumentError, 'topology analysis is incomplete' unless
         analysis.is_a?(Hash) && analysis[:complete] == true && analysis[:issues].is_a?(Array)
+      stable_issues=Array(stable_issues)
+      if !stable_issues.empty? && stable_issues.length!=analysis[:issues].length
+        raise ArgumentError,'shared topology issue count differs from JunctionDecisions input'
+      end
       @issues = analysis[:issues].map.with_index do |issue,i|
         raise ArgumentError, 'invalid topology issue' unless
           issue.is_a?(Hash) && issue[:type] && issue[:stroke_a].is_a?(Integer) &&
           issue[:stroke_b].is_a?(Integer)
-        # No coordinates are saved in the review/audit structure.
+        stable=stable_issues[i]
+        if stable
+          matches=stable[:type].to_s==issue[:type].to_s &&
+            stable[:stroke_a]==issue[:stroke_a] && stable[:stroke_b]==issue[:stroke_b] &&
+            stable[:segment_a]==issue[:segment_a] && stable[:segment_b]==issue[:segment_b] &&
+            stable[:endpoint_a].to_s==issue[:endpoint_a].to_s &&
+            stable[:endpoint_b].to_s==issue[:endpoint_b].to_s
+          raise ArgumentError,'shared topology issue order/content mismatch' unless matches
+        end
+        # J-numbers remain convenient for keyboard navigation; issue_id is
+        # the cross-entry, source-derived identity used by audit and builders.
         {
           id:"J#{(i+1).to_s.rjust(4,'0')}",
+          issue_id:stable && stable[:issue_id],
           type:issue[:type].to_sym,
           stroke_a:issue[:stroke_a], stroke_b:issue[:stroke_b],
           segment_a:issue[:segment_a], segment_b:issue[:segment_b],
+          endpoint_a:issue[:endpoint_a],endpoint_b:issue[:endpoint_b],
           gap_mm:issue[:distance_mm]
         }
       end
@@ -113,7 +137,8 @@ module LinesToArcs3
           {id:i[:id],type:i[:type].to_s,
            stroke_a:i[:stroke_a]+1, stroke_b:i[:stroke_b]+1,
            segment_a:i[:segment_a],segment_b:i[:segment_b],
-           choice:i[:choice].to_s}
+           endpoint_a:i[:endpoint_a],endpoint_b:i[:endpoint_b],
+           issue_id:i[:issue_id],choice:i[:choice].to_s}
         end,
         native_connection_verified:false
       }

@@ -1,13 +1,217 @@
 # frozen_string_literal: true
 require_relative 'precision_standard'
+require 'json'
+require 'digest'
 # R8 TEST: manual endpoint-to-endpoint alignment with immutable source baseline.
 # Does NOT weld across isolated SketchUp Groups or silently close T-junctions.
 require_relative 'topology_review'
+require_relative 'topology_review_3d'
 require_relative 'hybrid_engine'
 require_relative 'vector_paths'
 
 module LinesToArcs3
   class TopologyReviewSession
+    SCHEMA = 'lta-topology-review-session-v1'.freeze
+
+    class << self
+      def source_identity(record)
+        handles=Array(record[:source_entity_handles]).map(&:to_s).reject(&:empty?).uniq.sort
+        edge_ids=Array(record[:source_edges]).filter_map do |edge|
+          edge.persistent_id if edge.respond_to?(:persistent_id)
+        end.map(&:to_i).sort
+        entity_types=Array(record[:source_entity_types]).map(&:to_s).reject(&:empty?).uniq.sort
+        segment_indices=Array(record[:source_entity_segment_indices]).map { |value| Integer(value) }
+        {source_path:record[:source_path],source_page:record[:source_page],
+         source_subpath:record[:subpath],source_handle:record[:source_handle],
+         source_entity_handles:handles,source_entity_types:entity_types,
+         source_entity_segment_indices:segment_indices,
+         source_edge_persistent_ids:edge_ids}
+      end
+
+      def normalized_records(records)
+        raise ArgumentError,'topology session records must be an Array' unless records.is_a?(Array)
+        records.map do |record|
+          raise ArgumentError,'topology session record must be a Hash' unless record.is_a?(Hash)
+          points=record.fetch(:points).map { |point| TopologyReview.finite_point!(point) }
+          raise ArgumentError,'topology session stroke needs at least two points' if points.length<2
+          {points:points,closed:record[:closed]==true || record[:topology]==:closed,
+           source:source_identity(record)}
+        end
+      end
+
+      def planar?(records)
+        normalized=normalized_records(records)
+        return false if normalized.empty?
+        z_values=normalized.flat_map { |record| record[:points].map { |point| point[2] } }
+        z_values.all? { |z| (z-z_values.first).abs<=TopologyReview::EPS }
+      end
+
+      def analysis(records)
+        normalized=normalized_records(records)
+        raise ArgumentError,'topology analysis requires at least one stroke' if normalized.empty?
+        analysis_records=normalized.map do |record|
+          {points:record[:points],closed:record[:closed]}
+        end
+        if planar?(records)
+          TopologyReview.analyze(analysis_records)
+        else
+          TopologyReview3D.analyze(analysis_records)
+        end
+      end
+
+      def fingerprint(records)
+        Digest::SHA256.hexdigest(JSON.generate(normalized_records(records)))
+      end
+
+      def capture(records, source:)
+        normalized=normalized_records(records)
+        digest=Digest::SHA256.hexdigest(JSON.generate(normalized))
+        base={schema:SCHEMA,source:source.to_s,input_sha256:digest,
+              record_count:normalized.length,decisions:[]}
+        return base.merge(status: :empty,issues:[],complete:false,
+          detail:'No valid strokes were supplied for topology review.') if normalized.empty?
+
+        analysis=analysis(records)
+        spatial=analysis[:status]==:reviewed_3d
+        stroke_ids=normalized.map do |record|
+          Digest::SHA256.hexdigest(JSON.generate(record))
+        end
+        issues=analysis.fetch(:issues).map do |issue|
+          a=issue.fetch(:stroke_a);b=issue.fetch(:stroke_b)
+          stable={type:issue[:type].to_s,stroke_a:a,stroke_b:b,
+            segment_a:issue[:segment_a],segment_b:issue[:segment_b],
+            endpoint_a:issue[:endpoint_a],endpoint_b:issue[:endpoint_b],
+            parameter_a:issue[:parameter_a],parameter_b:issue[:parameter_b],
+            segment_a_indices:issue[:segment_a_indices],
+            segment_b_indices:issue[:segment_b_indices],
+            related_segment_pairs:issue[:related_segment_pairs],
+            point_mm:issue[:point_mm],distance_mm:issue[:distance_mm]}
+          pair=[
+            [stroke_ids.fetch(a),issue[:segment_a],issue[:endpoint_a],issue[:parameter_a]],
+            [stroke_ids.fetch(b),issue[:segment_b],issue[:endpoint_b],issue[:parameter_b]]
+          ]
+          id=Digest::SHA256.hexdigest(JSON.generate([stable[:type],pair,stable[:point_mm],stable[:distance_mm]]))[0,20]
+          stable.merge(issue_id:id)
+        end
+        base.merge(status:spatial ? :reviewed_3d : :reviewed,issues:issues,
+          counts:analysis[:counts],segment_count:analysis[:segment_count],
+          requires_explicit_review:analysis[:requires_explicit_review],
+          coordinate_space:spatial ? 'world_mm_3d' : 'world_mm_xy',
+          native_connection_supported:!spatial,
+          group_geometry_welded:false,complete:analysis[:complete])
+      rescue StandardError => e
+        base ||= {schema:SCHEMA,source:source.to_s,decisions:[]}
+        base.merge(status: :blocked,issues:[],complete:false,
+          detail:"#{e.class}: #{e.message}")
+      end
+
+      def approve(session, issue_ids, actor: 'user')
+        raise ArgumentError,'topology session is not completely reviewed' unless session[:complete] && session[:status]==:reviewed
+        ids=Array(issue_ids).map(&:to_s).uniq
+        known=Array(session[:issues]).map { |issue| issue[:issue_id] }
+        unknown=ids-known
+        raise ArgumentError,"unknown topology issue IDs: #{unknown.join(',')}" unless unknown.empty?
+        decisions=Array(session[:decisions]).reject { |item| ids.include?(item[:issue_id]) }
+        ids.each do |id|
+          decisions << {issue_id:id,decision:'explicitly_approved_for_followup',
+            actor:actor.to_s,geometry_changed:false}
+        end
+        session.merge(decisions:decisions)
+      end
+
+      def keep_separate(session, issue_ids, actor: 'user')
+        unless session[:complete] && [:reviewed,:reviewed_3d].include?(session[:status])
+          raise ArgumentError,'topology session is not completely reviewed'
+        end
+        ids=Array(issue_ids).map(&:to_s).uniq
+        known=Array(session[:issues]).map { |issue| issue[:issue_id] }
+        unknown=ids-known
+        raise ArgumentError,"unknown topology issue IDs: #{unknown.join(',')}" unless unknown.empty?
+        decisions=Array(session[:decisions]).reject { |item| ids.include?(item[:issue_id]) }
+        ids.each do |id|
+          decisions << {issue_id:id,decision:'keep_separate',
+            actor:actor.to_s,geometry_changed:false}
+        end
+        session.merge(decisions:decisions)
+      end
+
+      # Reapply explicit human decisions after a preview is rebased onto the
+      # exact selected stroke set. Stable issue IDs survive exclusion of unrelated
+      # strokes; silently dropping KEEP SEPARATE here would make reviewed native
+      # connections fail closed at the final graph preflight.
+      def apply_decisions(session, decisions, actor: 'user')
+        rows=if decisions.is_a?(Hash)
+          decisions[:issues] || decisions['issues']
+        else
+          decisions
+        end
+        raise ArgumentError,'topology decisions must be an Array or issue snapshot' unless rows.is_a?(Array)
+        choices={}
+        rows.each do |item|
+          raise ArgumentError,'topology decision row must be a Hash' unless item.is_a?(Hash)
+          id=(item[:issue_id] || item['issue_id']).to_s
+          choice=(item[:choice] || item['choice']).to_s
+          next if choice.empty? || choice=='undecided'
+          raise ArgumentError,'topology decision is missing a stable issue ID' if id.empty?
+          raise ArgumentError,'unknown topology decision choice' unless ['connect','keep_separate'].include?(choice)
+          if choices.key?(id) && choices[id]!=choice
+            raise ArgumentError,"conflicting topology decisions for issue #{id}"
+          end
+          choices[id]=choice
+        end
+        keep_ids=choices.select { |_id,choice| choice=='keep_separate' }.keys
+        connect_ids=choices.select { |_id,choice| choice=='connect' }.keys
+        result=session
+        result=keep_separate(result,keep_ids,actor:actor) unless keep_ids.empty?
+        result=approve(result,connect_ids,actor:actor) unless connect_ids.empty?
+        result
+      end
+
+      def approved_issue!(session, issue_id)
+        id=issue_id.to_s
+        raise ArgumentError,'native approval is not available for 3D spatial review' unless session[:status]==:reviewed
+        issue=Array(session[:issues]).find { |item| item[:issue_id].to_s==id }
+        raise ArgumentError,'unknown topology issue ID' unless issue
+        approved=Array(session[:decisions]).any? do |decision|
+          decision[:issue_id].to_s==id &&
+            decision[:decision]=='explicitly_approved_for_followup' &&
+            decision[:geometry_changed]==false
+        end
+        raise ArgumentError,'topology issue has no explicit approval decision' unless approved
+        issue.merge(id:id)
+      end
+
+      def verify!(session, records)
+        actual=fingerprint(records)
+        raise ArgumentError,'topology review session is stale; source geometry changed after preview' unless
+          actual==session.fetch(:input_sha256)
+        true
+      end
+
+      def summary(session)
+        case session[:status]
+        when :reviewed
+          count=Array(session[:issues]).length
+          count.zero? ? '拓扑复核：未发现跨笔画交叉或端点间隙；未自动焊接。' :
+            "拓扑复核：发现 #{count} 处交叉/接触/端点间隙；未自动焊接，须独立确认。"
+        when :reviewed_3d
+          count=Array(session[:issues]).length
+          count.zero? ? '三维空间拓扑复核完成：未发现精确空间接触或端点间隙；仅分类，不自动焊接。' :
+            "三维空间拓扑复核：发现 #{count} 处空间交叉/接触/端点间隙/重叠；仅分类，禁止自动焊接。"
+        when :not_applicable_3d
+          '拓扑复核：三维空间复核不适用，未生成连接结论。'
+        when :blocked
+          "拓扑复核未完成：#{session[:detail]}；不生成拓扑连接结论。"
+        else
+          '拓扑复核：没有可审查的有效笔画。'
+        end
+      end
+
+      def report(session)
+        JSON.parse(JSON.generate(session))
+      end
+    end
+
     MAX_SNAP_MM = PrecisionStandard::SNAP_CEILING_MM
     attr_reader :records
     def edits
@@ -27,7 +231,7 @@ module LinesToArcs3
       @records = clone_records(records)
       @history = []
       @edits = []
-      TopologyReview.analyze(@records)
+      self.class.analysis(@records)
     end
 
     def clone_records(records)
@@ -40,7 +244,7 @@ module LinesToArcs3
     end
 
     def issues
-      TopologyReview.analyze(@records)
+      self.class.analysis(@records)
     end
 
     def side_index(record, side)
@@ -97,6 +301,7 @@ module LinesToArcs3
       raise ArgumentError,'target index outside bounds' unless to_stroke.between?(0,@records.length-1)
       raise ArgumentError,'snap budget must be finite, >0 and <=0.10mm' unless max_snap_mm.is_a?(Numeric) &&
         max_snap_mm.finite? && max_snap_mm>0 && max_snap_mm<=MAX_SNAP_MM
+      raise ArgumentError,'manual endpoint snap is currently limited to horizontal planar topology; 3D spatial review is classification-only' unless self.class.planar?(@records)
       source=@records[from_stroke]
       target=@records[to_stroke]
       src_index=side_index(source,from_side)
@@ -114,7 +319,7 @@ module LinesToArcs3
       raise ArgumentError,'cumulative movement from original source exceeds 0.10 mm' if displaced>MAX_SNAP_MM
       candidate[from_stroke][:manual_topology_displacement_mm]=displaced
       recertify!(candidate[from_stroke])
-      issues=TopologyReview.analyze(candidate)
+      issues=self.class.analysis(candidate)
       event={stroke_from:from_stroke+1,side_from:from_side.to_s.downcase,
              stroke_to:to_stroke+1,side_to:to_side.to_s.downcase,
              movement_mm:d.round(9),maximum_original_displacement_mm:displaced.round(9),

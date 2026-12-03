@@ -141,14 +141,20 @@ module LinesToArcs3
       @review=TopologyReviewSession.new(@records)
       @records=@review.records
       @topology=@review.issues
-      @junctions=JunctionDecisions.new(@topology)
+      @topology_session_records=@records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
+      raise "topology review session blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
+      @junctions=JunctionDecisions.new(@topology,stable_issues:@topology_session[:issues])
       @issue_cursor=1
       VectorDiagnostics.topology!(@topology)
       VectorDiagnostics.junctions!(@junctions.snapshot)
     end
     def reset_junction_review_after_geometry_change!
       prior=@junctions.all.any? { |issue| issue[:choice]!=:undecided }
-      @junctions.reset!(@topology)
+      @topology_session_records=@records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
+      raise "topology review refresh blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
+      @junctions.reset!(@topology,stable_issues:@topology_session[:issues])
       @issue_cursor=1
       VectorDiagnostics.junctions!(@junctions.snapshot)
       if prior
@@ -165,7 +171,12 @@ module LinesToArcs3
       state=@excluded[@cursor] ? '手动排除' : (@fallback[@cursor] ? '手动保留源折线' : rec[:fit][:accepted] ? Chinese.label(rec[:fit][:model_type]) : '源折线')
       counts=@topology[:counts]
       topostatus=counts.empty? ? '未发现连接问题' : Chinese.counts(counts)
-      issue_label=@junctions.count>0 ? "问题 #{@issue_cursor}/#{@junctions.count}：#{Chinese.label(@junctions.issue_at(@issue_cursor)[:choice])}" : '无待处理连接问题'
+      if @junctions.count>0
+        issue=@junctions.issue_at(@issue_cursor)
+        issue_label="问题 #{@issue_cursor}/#{@junctions.count}：#{Chinese.label(issue[:type])} · #{Chinese.label(issue[:choice])} · #{issue[:issue_id]}"
+      else
+        issue_label='无待处理连接问题'
+      end
       Sketchup.status_text="矢量预览 · #{@records.length} 条 · 第 #{@cursor+1} 条 #{state} · #{topostatus} · #{issue_label} · N/P 切换问题，K 保留，C 请求连接，B 撤销决定，J 对齐，U 撤销对齐，T 检查，L 日志，Enter 确认"
     end
     def draw(view)
@@ -181,6 +192,17 @@ module LinesToArcs3
           Sketchup::Color.new(30,115,215)
         end
         view.draw(GL_LINE_STRIP,pts) if pts.size>=2
+      end
+      if @junctions.count>0
+        current=@junctions.issue_at(@issue_cursor)
+        issue=Array(@topology_session[:issues]).find { |item| item[:issue_id].to_s==current[:issue_id].to_s }
+        if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
+            issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
+          color=current[:choice]==:keep_separate ? Sketchup::Color.new(90,150,190) :
+            current[:choice]==:connect ? Sketchup::Color.new(30,190,100) : Sketchup::Color.new(235,45,45)
+          marker=Geom::Point3d.new(issue[:point_mm][0].mm,issue[:point_mm][1].mm,issue[:point_mm][2].mm)
+          view.draw_points([marker],14,4,color)
+        end
       end
     end
     def onKeyDown(key,repeat,flags,view)
@@ -232,11 +254,17 @@ module LinesToArcs3
         end
       when 84,116 # T: inspect categorized and per-issue decisions
         details=@junctions.all.first(24).map do |i|
-          "#{i[:id]} #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}：#{Chinese.label(i[:choice])}"
+          spatial=Array(@topology_session[:issues]).find { |item| item[:issue_id].to_s==i[:issue_id].to_s }
+          point=spatial && spatial[:point_mm].is_a?(Array) ? "，位置 #{spatial[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
+          related=Array(spatial && spatial[:related_segment_pairs])
+          segment_note=related.length>1 ? "，关联线段组合 #{related.length} 组" : ''
+          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}#{segment_note}#{point}：#{Chinese.label(i[:choice])}"
         end
+        action_note=@topology_session[:status]==:reviewed_3d ?
+          '三维空间拓扑只允许保持分离，不提供连接操作。' :
+          '请求连接后，提交时会检查是否形成共享的 SketchUp 原生顶点。'
         UI.messagebox("连接审核，共 #{@junctions.count} 个问题：#{Chinese.counts(@topology[:counts])}。\n" \
-                      "#{details.join("\n")}\n" \
-                      "请求连接后，提交时会检查是否形成共享的 SketchUp 原生顶点。")
+                      "#{details.join("\n")}\n#{action_note}")
       when 78,110 # N: next intersection
         @issue_cursor=@issue_cursor>=@junctions.count ? 1 : @issue_cursor+1 if @junctions.count>0
       when 80,112 # P: previous intersection
@@ -244,6 +272,10 @@ module LinesToArcs3
       when 75,107,67,99 # K: explicitly separate / C: request connect
         begin
           choice=(key==75 || key==107) ? :keep_separate : :connect
+          if choice==:connect && @topology_session[:status]==:reviewed_3d
+            UI.messagebox('三维空间拓扑仅支持人工确认保持分离，不允许请求连接。')
+            return false
+          end
           @junctions.choose!(@issue_cursor,choice)
           VectorDiagnostics.junctions!(@junctions.snapshot)
           VectorDiagnostics.mark('junction_decision',issue:@issue_cursor,choice:choice)
@@ -276,9 +308,16 @@ module LinesToArcs3
     def confirm_warning
       retained=@records.length
       raise 'all paths excluded; refuse empty output' if retained<=0
-      actual_arcs=@records.count { |r| r[:fit][:accepted] && [:arc,:closed_circle].include?(r[:fit][:model_type]) }
+      actual_arcs=@records.sum do |r|
+        fit=r[:fit]
+        next 0 unless fit[:accepted]
+        fit[:model_type]==:composite ? fit[:segments].count { |part| [:arc,:closed_circle].include?(part[:model_type]) } : ([:arc,:closed_circle].include?(fit[:model_type]) ? 1 : 0)
+      end
       omitted=Array(@data['manual_exclusions']).map { |entry| entry[:index] || entry['index'] }
       pages=Array(@data['selected_pages']).join(',')
+      topology_mode_note=@topology_session[:status]==:reviewed_3d ?
+        '三维空间拓扑仅作只读分类，连接请求禁用，必须保持分离。' :
+        '平面连接须逐项审核并通过全局图检查，歧义点保持分离。'
       answer="导入 #{@data['source_format'].to_s.upcase} 矢量文件，页码：#{pages}。" \
         "#{retained}/#{@original_stroke_count || @records.length} 条描边路径已选中。 " \
         "#{actual_arcs} 条原生圆弧候选。\n" \
@@ -287,8 +326,9 @@ module LinesToArcs3
         "按筛选条件跳过 #{@data['excluded_by_filter_count'] || 0} 条源路径。 " \
         "已忽略的 DXF 非曲线对象： #{@data['ignored_non_curve_entities'] || {}}. " \
         "连接检查：#{Chinese.counts(@topology[:counts])}。 " \
+        "#{TopologyReviewSession.summary(@topology_session)}\n" \
         "已人工审核 #{@data['junction_reviewed_count'] || 0} 个问题。 " \
-        "原生连接目前支持同一平面的单个线性接点，提交前会回读顶点。\n" \
+        "#{topology_mode_note}\n" \
         "手动对齐 #{@review.edits.size} 处，提交时会重新核算误差预算。\n" \
         "图纸实物精度尚未验证。\n" \
         "确认创建独立的导入群组？"
@@ -323,7 +363,7 @@ module LinesToArcs3
       @forced_fallback_count=selected.count { |_,index| @fallback[index] }
       # Audit the *selected* geometry, not omitted paths. Refuse an
       # unreviewable selection rather than silently discarding intersections.
-      topology_selected=TopologyReview.analyze(selected.map(&:first))
+      topology_selected=TopologyReviewSession.analysis(selected.map(&:first))
       @topology=topology_selected
       @data['manual_topology_edits']=@review.edits_for_export
       requests=@junctions.connect_requests
@@ -332,36 +372,53 @@ module LinesToArcs3
         counts:topology_selected[:counts],
         separate_groups_not_welded:true,
         native_requested_junctions:requests.length,
-        selected_native_connection_limited_to_one_approved_linear_pair:true,
+        selected_native_connection_limited_to_one_approved_linear_pair:false,
+        native_connection_plan_mode:requests.length>1 ? 'batch_graph' : (requests.empty? ? 'none' : 'single_junction'),
         manual_recertified: @review.edits.all? { |edit| edit[:physical_connection_certified] == false },
         human_acknowledgement_required:topology_selected[:requires_explicit_review]
       }
       VectorDiagnostics.topology!(topology_selected,edits:@review.edits_for_export)
       @records=selected.map do |record,index|
         if @fallback[index]
-          copy=record.dup;copy[:fit]={accepted:false,reason: :user_forced_fallback}
+          copy=record.dup
+          copy[:fit]={accepted:false,reason: :user_forced_fallback}
+          # Analytic DXF arcs use zero source-discretization error only while
+          # the native ArcCurve is retained. If the user explicitly falls back
+          # to sampled Edges, charge the preview chord bound to the 0.10 mm gate.
+          copy[:vector_flatness_bound_mm]=record[:preview_sampling_bound_mm] if
+            record[:fit] && [:dxf_analytic_circle_exact,:dxf_analytic_composite_exact].include?(record[:fit][:algorithm])
           copy
         else
           record
         end
       end
       @draw=selected.map { |_,index|old_draw[index] }
+      # Rebase the shared session onto the exact retained stroke list. Stable
+      # issue IDs are source-derived, so decisions survive exclusion of unrelated paths.
+      @topology_session_records=@records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
+      raise "selected topology review blocked: #{@topology_session[:detail]}" unless [:reviewed,:reviewed_3d].include?(@topology_session[:status])
+      @topology_session=TopologyReviewSession.apply_decisions(
+        @topology_session,included,actor:'SketchUp user')
       if requests.any?
-        raise 'R8.3 TEST currently supports exactly ONE approved native junction per import' unless requests.length==1
-        request=requests.first
         selected_original_indices=selected.map(&:last)
         indices=selected_original_indices.each_with_index.to_h
-        assert_pair=[indices[request[:stroke_a]],indices[request[:stroke_b]]]
-        raise 'R8.3 connect selection references excluded stroke' if assert_pair.any?(&:nil?)
-        selected_issues=@junctions.all.filter_map do |item|
-          next if indices[item[:stroke_a]].nil? || indices[item[:stroke_b]].nil?
-          item.merge(stroke_a:indices[item[:stroke_a]],
-                     stroke_b:indices[item[:stroke_b]])
+        selected_requests=requests.map do |item|
+          pair=[indices[item[:stroke_a]],indices[item[:stroke_b]]]
+          raise 'R8.3 connect selection references excluded stroke' if pair.any?(&:nil?)
+          item.merge(stroke_a:pair[0],stroke_b:pair[1],
+                     id:item.fetch(:issue_id).to_s)
         end
-        selected_request=request.merge(stroke_a:assert_pair[0],stroke_b:assert_pair[1])
-        @data['native_weld_plan']=R83NativeTopology.prepare(
-          @records,selected_request,other_issues:selected_issues)
-        @data['native_requested_junction_id']=request[:id]
+        approved_ids=selected_requests.map { |item| item.fetch(:issue_id).to_s }
+        if selected_requests.length==1
+          @data['native_weld_plan']=R83NativeTopology.prepare_reviewed(
+            @records,@topology_session,approved_ids.first)
+          @data['native_requested_junction_id']=approved_ids.first
+        else
+          @data['native_weld_plan']=R83NativeTopology.prepare_batch_reviewed(
+            @records,@topology_session,approved_ids)
+          @data['native_requested_junction_ids_json']=JSON.generate(approved_ids)
+        end
       else
         @data.delete('native_weld_plan')
         @data.delete('native_requested_junction_id')

@@ -24,6 +24,7 @@ module LTA_R83_HostAcceptance
     require File.join(root, 'lib', 'lines_to_arcs3')
     require File.join(root, 'integration', 'sketchup_collector')
     require File.join(root, 'integration', 'sketchup_builder')
+    require File.join(root, 'integration', 'vector_pdf_command')
     require File.join(root, 'lib', 'lines_to_arcs3', 'topology_review')
     require File.join(root, 'lib', 'lines_to_arcs3', 'junction_decisions')
     require File.join(root, 'lib', 'lines_to_arcs3', 'r83_native_topology')
@@ -52,16 +53,217 @@ module LTA_R83_HostAcceptance
     end
     decisions.choose!(1, :connect)
     decisions.validate!(allow_native_connections: true)
+    records.each_with_index do |item,index|
+      item[:source_path]=index+1
+      item[:source_entity_handles]=["HOST-#{issue_id}-#{index+1}"]
+      item[:source_entity_types]=['LINE']
+    end
     plan = LinesToArcs3::R83NativeTopology.prepare(records, issue.merge(id: issue_id))
     assert!(plan[:expected_degree] == expected_degree, "#{issue_id}: wrong planned degree")
     group, evidence = LinesToArcs3::R83NativeTopology.write!(Sketchup.active_model.active_entities, plan)
     assert!(group && group.valid?, "#{issue_id}: temporary output group invalid")
     assert!(evidence[:shared_native_vertex] == true, "#{issue_id}: no shared native Vertex readback")
     assert!(evidence[:shared_vertex_degree] == expected_degree, "#{issue_id}: wrong native Vertex degree")
+    source_map=JSON.parse(group.get_attribute('LinesToArcs3 VectorImport','source_handle_to_output_edge_persistent_ids_json').to_s)
+    records.each_with_index do |item,index|
+      ids=source_map.fetch("HOST-#{issue_id}-#{index+1}")
+      assert!(!ids.empty? && ids.all? { |id| group.entities.grep(Sketchup::Edge).any? { |edge| edge.persistent_id==id } },
+              "#{issue_id}: DXF/source handle was not mapped to output Edge persistent_ids")
+    end
     {issue: expected_type, degree: expected_degree, edge_count: evidence[:edge_count],
      shared_native_vertex: evidence[:shared_native_vertex]}
   end
 
+
+  def test_shared_topology_review_session_on_host
+    records=[
+      record([[0.0,0.0,0.0],[10.0,10.0,0.0]]),
+      record([[0.0,10.0,0.0],[10.0,0.0,0.0]])
+    ]
+    records[0][:source_entity_handles]=['HOST-SESSION-A']
+    records[1][:source_entity_handles]=['HOST-SESSION-B']
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_acceptance)
+    assert!(session[:status]==:reviewed && session[:complete],
+            "shared topology review did not complete: #{session.inspect}")
+    assert!(session[:issues].length==1,'shared review did not find exactly one crossing')
+    issue_id=session[:issues].first[:issue_id]
+    assert!(LinesToArcs3::TopologyReviewSession.verify!(session,records),
+            'shared review fingerprint failed on unchanged source')
+    begin
+      LinesToArcs3::R83NativeTopology.prepare_reviewed(records,session,issue_id)
+      raise 'unapproved topology issue unexpectedly prepared'
+    rescue ArgumentError => error
+      raise unless error.message.include?('explicit approval')
+    end
+    approved=LinesToArcs3::TopologyReviewSession.approve(session,[issue_id],actor:'host_acceptance')
+    plan=LinesToArcs3::R83NativeTopology.prepare_reviewed(records,approved,issue_id)
+    assert!(plan[:expected_degree]==4,'approved crossing did not prepare expected native degree')
+    changed=records.map { |item| item.merge(points:item[:points].map(&:dup)) }
+    changed[0][:points][1][0]=11.0
+    begin
+      LinesToArcs3::R83NativeTopology.prepare_reviewed(changed,approved,issue_id)
+      raise 'stale topology session unexpectedly prepared'
+    rescue ArgumentError => error
+      raise unless error.message.include?('stale')
+    end
+    {shared_review:true,stable_issue_id:issue_id,explicit_approval:true,
+     stale_snapshot_rejected:true,native_degree:plan[:expected_degree]}
+  end
+
+  def test_shared_topology_review_session_3d_on_host
+    records=[
+      record([[0.0,0.0,0.0],[10.0,10.0,10.0]]),
+      record([[0.0,10.0,10.0],[10.0,0.0,0.0]])
+    ]
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_acceptance_3d)
+    assert!(session[:status]==:reviewed_3d && session[:complete],
+            "3D shared topology review did not complete: #{session.inspect}")
+    assert!(session[:issues].length==1 && session[:issues].first[:type]=='spatial_crossing',
+            "3D shared review did not classify the spatial crossing: #{session[:issues].inspect}")
+    assert!(session[:native_connection_supported]==false && session[:group_geometry_welded]==false,
+            '3D review incorrectly exposed native weld support')
+    issue_id=session[:issues].first[:issue_id]
+    begin
+      LinesToArcs3::TopologyReviewSession.approve(session,[issue_id],actor:'host_acceptance')
+      raise '3D spatial issue unexpectedly received native approval'
+    rescue ArgumentError
+      # Expected: 3D spatial review is classification-only in this release.
+    end
+    decisions=LinesToArcs3::JunctionDecisions.new(
+      LinesToArcs3::TopologyReviewSession.analysis(records),stable_issues:session[:issues])
+    begin
+      decisions.choose!(1,:connect)
+      raise '3D spatial issue unexpectedly accepted CONNECT'
+    rescue ArgumentError
+      # Expected: 3D spatial contacts can only be kept separate.
+    end
+    decisions.choose!(1,:keep_separate)
+    assert!(decisions.snapshot[:issues].first[:choice]=='keep_separate',
+            '3D keep-separate decision was not recorded')
+    mutable=LinesToArcs3::TopologyReviewSession.new(records)
+    assert!(mutable.issues[:status]==:reviewed_3d,'legacy mutable session lost 3D issue analysis')
+    begin
+      mutable.snap!(from_stroke:0,from_side:'start',to_stroke:1,to_side:'start')
+      raise '3D endpoint snap unexpectedly entered planar snap path'
+    rescue ArgumentError => error
+      raise unless error.message.include?('3D spatial review is classification-only')
+    end
+    {shared_3d_review:true,issue_id:issue_id,connect_disabled:true,
+     keep_separate_recorded:true,manual_planar_snap_rejected:true}
+  end
+
+  def test_aligned_endpoint_default_separate(model)
+    records=[record([[0.0,0.0,0.0],[10.0,0.0,0.0]]),record([[10.0,0.0,0.0],[20.0,0.0,0.0]])]
+    records[0][:source_entity_handles]=['HOST-ALIGNED-A']
+    records[1][:source_entity_handles]=['HOST-ALIGNED-B']
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_aligned_endpoint)
+    issue=session[:issues].find { |item| item[:type]=='aligned_endpoints_not_welded' }
+    assert!(issue,'exact aligned endpoint contact was not detected')
+    assert!(session[:requires_explicit_review]==false,'safe default-separate endpoint was incorrectly forced into mandatory review')
+    decisions=LinesToArcs3::JunctionDecisions.new(LinesToArcs3::TopologyReviewSession.analysis(records),stable_issues:session[:issues])
+    default=decisions.validate!(allow_native_connections:true).first
+    assert!(default[:choice]==:undecided,'aligned endpoint default decision unexpectedly changed')
+    begin
+      LinesToArcs3::R83NativeTopology.prepare_reviewed(records,session,issue[:issue_id])
+      raise 'aligned endpoints were welded without explicit CONNECT approval'
+    rescue ArgumentError => error
+      raise unless error.message.include?('explicit approval')
+    end
+    decisions.choose!(1,:connect)
+    replayed=LinesToArcs3::TopologyReviewSession.apply_decisions(session,decisions.snapshot,actor:'host_acceptance')
+    plan=LinesToArcs3::R83NativeTopology.prepare_reviewed(records,replayed,issue[:issue_id])
+    assert!(plan[:expected_degree]==2,'aligned endpoint native plan has wrong degree')
+    group,evidence=LinesToArcs3::R83NativeTopology.write!(model.active_entities,plan)
+    assert!(group && group.valid?,'aligned endpoint native output Group invalid')
+    assert!(evidence[:shared_native_vertex] && evidence[:shared_vertex_degree]==2,'explicit aligned endpoint CONNECT did not read back one shared degree-2 Vertex')
+    {default_separate:true,explicit_connect:true,shared_vertex_degree:evidence[:shared_vertex_degree]}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
+  def test_spatial_endpoint_to_segment_review
+    records=[record([[5.0,0.05,0.0],[5.0,-5.0,0.0]]),record([[0.0,0.0,0.0],[10.0,0.0,0.0],[10.0,0.0,1.0]])]
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_3d_endpoint_gap)
+    assert!(session[:status]==:reviewed_3d && session[:complete],'3D endpoint-to-segment review session did not complete')
+    assert!(session[:issues].length==1 && session[:issues].first[:type]=='spatial_endpoint_to_segment_gap',"3D endpoint-to-segment gap was not uniquely classified: #{session[:issues].inspect}")
+    decisions=LinesToArcs3::JunctionDecisions.new(LinesToArcs3::TopologyReviewSession.analysis(records),stable_issues:session[:issues])
+    begin
+      decisions.validate!(allow_native_connections:true)
+      raise '3D endpoint-to-segment gap passed without KEEP SEPARATE'
+    rescue ArgumentError
+      # Expected: every 3D spatial contact requires an explicit separation decision.
+    end
+    begin
+      decisions.choose!(1,:connect)
+      raise '3D endpoint-to-segment gap unexpectedly allowed CONNECT'
+    rescue ArgumentError
+      # Expected: 3D spatial issues are classification-only.
+    end
+    decisions.choose!(1,:keep_separate)
+    replayed=LinesToArcs3::TopologyReviewSession.apply_decisions(session,decisions.snapshot,actor:'host_acceptance')
+    assert!(replayed[:decisions].first[:decision]=='keep_separate','3D endpoint-to-segment KEEP SEPARATE was not persisted')
+    {issue_type:'spatial_endpoint_to_segment_gap',connect_disabled:true,keep_separate_persisted:true}
+  end
+
+  # Two independently approved crossings on one source stroke are
+  # constructed in one native graph and retain source-handle -> Edge IDs.
+  def test_native_multi_junction_batch(model)
+    records=[
+      record([[0.0,0.0,0.0],[10.0,0.0,0.0],[20.0,0.0,0.0]]),
+      record([[5.0,-5.0,0.0],[5.0,5.0,0.0]]),
+      record([[15.0,-5.0,0.0],[15.0,5.0,0.0]])
+    ]
+    records.each_with_index do |item,index|
+      item[:source_path]=index+1
+      handle="HOST-BATCH-#{index+1}"
+      item[:source_entity_handles]=[handle]
+      item[:source_entity_types]=['LINE']
+      item[:source_entity_segments]=[{
+        source_entity_handle:handle,source_entity_type:'LINE',source_entity_segment_index:0,
+        source_geometry:{'source_segment_type'=>'line','p'=>item[:points]}
+      }]
+    end
+    analysis=LinesToArcs3::TopologyReview.analyze(records)
+    assert!(analysis[:complete],'multi-junction topology analysis incomplete')
+    issues=analysis[:issues].each_with_index.map do |issue,index|
+      issue.merge(id:"HOST-BATCH-JUNCTION-#{index+1}")
+    end
+    assert!(issues.length==2 && issues.all? { |issue| issue[:type]==:crossing },
+            "expected two approved crossings, got #{issues.inspect}")
+    plan=LinesToArcs3::R83NativeTopology.prepare_batch(
+      records,issues,other_issues:issues)
+    assert!(plan[:junctions].length==2,'batch graph did not retain both junctions')
+    assert!(plan[:connected_source_indices]==[0,1,2],'batch graph source membership mismatch')
+    group,evidence=LinesToArcs3::R83NativeTopology.write!(
+      model.active_entities,plan)
+    assert!(group && group.valid?,'multi-junction native output group invalid')
+    assert!(evidence[:shared_native_vertices] && evidence[:junction_count]==2,
+            'multi-junction native Vertex readback failed')
+    assert!(group.entities.grep(Sketchup::Edge).length==plan[:expected_edge_count],
+            'multi-junction output Edge count mismatch')
+    source_map=JSON.parse(group.get_attribute(
+      'LinesToArcs3 VectorImport','source_handle_to_output_edge_persistent_ids_json').to_s)
+    records.each_with_index do |_item,index|
+      ids=source_map.fetch("HOST-BATCH-#{index+1}")
+      assert!(!ids.empty? && ids.all? do |id|
+        group.entities.grep(Sketchup::Edge).any? { |edge| edge.persistent_id==id }
+      end,"multi-junction source handle HOST-BATCH-#{index+1} has no valid output Edge mapping")
+    end
+    segment_map=JSON.parse(group.get_attribute(
+      'LinesToArcs3 VectorImport','source_entity_segment_to_output_edge_persistent_ids_json').to_s)
+    assert!(segment_map.length==records.length,
+            'native graph did not persist one DXF source segment mapping per source stroke')
+    segment_map.each do |row|
+      expected=source_map.fetch(row['source_entity_handle'])
+      assert!(row['output_edge_persistent_ids'].sort==expected.sort &&
+              row['mapping_scope']=='source_stroke_graph',
+              'native graph source segment mapping does not match its source-stroke Edge set')
+    end
+    {multi_junction_batch:true,junctions:evidence[:junction_count],
+     edges:evidence[:edge_count],source_handles_mapped:source_map.keys.length}
+  ensure
+    group.erase! if group && group.valid?
+  end
 
   # Exercise the real SketchUp transaction path before the outer host-test
   # operation begins. A forced geometry failure must restore every source Edge.
@@ -119,6 +321,232 @@ module LTA_R83_HostAcceptance
     group.erase! if group && group.valid?
   end
 
+
+  # Real selected-Group recovery path: the Group and its transform survive,
+  # while only its source Edge chain is replaced by a native ArcCurve.
+  def test_group_recovery_transaction(model)
+    group=model.active_entities.add_group
+    transform=Geom::Transformation.translation(Geom::Vector3d.new(100.mm,20.mm,0))
+    group.transformation=transform
+    original_transform=group.transformation.to_a
+    source_edges=(0...64).map do |i|
+      a=Math::PI*0.5*i/64.0
+      b=Math::PI*0.5*(i+1)/64.0
+      group.entities.add_line(
+        Geom::Point3d.new(1000.0*Math.cos(a).mm,1000.0*Math.sin(a).mm,0),
+        Geom::Point3d.new(1000.0*Math.cos(b).mm,1000.0*Math.sin(b).mm,0))
+    end
+    source_edges.first.set_attribute('LTA R83 Acceptance','group_recovery_probe','preserve')
+    source_edges.each_with_index do |edge,index|
+      edge.set_attribute('LinesToArcs3 Provenance','schema','lta-r83-vector-provenance-v1')
+      handle="DXF-GROUP-#{index+1}"
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_handles_json',JSON.generate([handle]))
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_types_json',JSON.generate(['LWPOLYLINE']))
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_segments_json',JSON.generate([
+        {source_document_sha256:'c'*64,source_entity_handle:handle,source_entity_type:'LWPOLYLINE',
+         source_entity_segment_index:index,
+         source_geometry:{source_segment_type:'line',p:[[index.to_f,0.0],[index.to_f+1.0,0.0]]}}
+      ]))
+    end
+    source_persistent_ids=source_edges.map(&:persistent_id).sort
+    group_persistent_id=group.persistent_id
+    collected=LinesToArcs3::SketchUpCollector.collect_selection([group],model:model)
+    chain=collected.find { |item| item[:accepted] }
+    assert!(chain && chain[:points].length==65,'selected Group was not collected as one transformed chain')
+    fit=LinesToArcs3::HybridEngine.new(enable_helix:false,enable_spline:false).fit(chain[:points])
+    assert!(fit[:accepted] && fit[:model_type]==:arc,"selected Group arc fit failed: #{fit.inspect}")
+    vertices=chain[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
+    record=chain.merge(fit:fit,source_vertices:vertices,
+      source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) },
+      path:(model.active_path || [])+Array(chain[:path]))
+    review_session=LinesToArcs3::TopologyReviewSession.capture([record],source: :host_group_recovery)
+    assert!(review_session[:complete] && review_session[:status]==:reviewed,
+            'Group recovery topology session did not complete')
+    record[:topology_review_session_json]=JSON.generate(
+      LinesToArcs3::TopologyReviewSession.report(review_session))
+    record[:topology_review_decisions_json]=JSON.generate(
+      schema:'lta-r3-topology-human-decisions-v1',decisions:[])
+    snapshot=LinesToArcs3::GeometryIntegrity.snapshot_context(group.entities,chain[:source_edges])
+    output=LinesToArcs3::SketchUpBuilder.replace_batch_transactionally(
+      model,[record],expected_integrity:{group.entities=>snapshot})
+    assert!(group.valid?,'selected Group container was destroyed')
+    assert!(group.transformation.to_a==original_transform,'selected Group transformation changed')
+    assert!(!output.empty? && output.all? { |edge| edge.valid? && edge.curve.is_a?(Sketchup::ArcCurve) },
+            'selected Group did not receive a native ArcCurve')
+    assert!(output.first.get_attribute('LTA R83 Acceptance','group_recovery_probe')=='preserve',
+            'selected Group source attributes were not preserved')
+    output.each do |edge|
+      provenance=edge.attribute_dictionary('LinesToArcs3 Provenance',false)
+      assert!(provenance && provenance['schema']=='lta-r83-sketchup-provenance-v1',
+              'Group recovery output has no provenance schema')
+      recovered_ids=JSON.parse(provenance['source_edge_persistent_ids_json'].to_s)
+      assert!(recovered_ids==source_persistent_ids,
+              'Group recovery did not retain the complete source Edge persistent_id set')
+      path_ids=JSON.parse(provenance['source_container_path_persistent_ids_json'].to_s)
+      assert!(path_ids.include?(group_persistent_id),
+              'Group recovery provenance omitted the source Group persistent_id')
+      assert!(provenance['upstream_schema']=='lta-r83-vector-provenance-v1',
+              'Group recovery did not retain the upstream DXF/vector provenance schema')
+      upstream_handles=JSON.parse(provenance['source_entity_handles_json'].to_s)
+      assert!(!upstream_handles.empty? && upstream_handles.all? { |handle| handle.start_with?('DXF-GROUP-') },
+              'Group recovery lost upstream DXF entity handles')
+      assert!(provenance['source_mapping_method']=='source_group_recovery_many_to_many',
+              'DXF source segment to recovered output mapping was not labelled many-to-many')
+      assert!(provenance['nearest_source_edge_mapping_method']=='nearest_source_edge_midpoint_hint',
+              'nearest Edge correspondence was not explicitly labelled as a hint')
+      output_id=provenance['source_output_edge_persistent_id'].to_i
+      assert!(output_id==edge.persistent_id,
+              'Group recovery output Edge persistent_id was not stored accurately')
+      hint_id=provenance['source_edge_persistent_id_hint'].to_i
+      assert!(source_persistent_ids.include?(hint_id),
+              'Group recovery nearest-source Edge hint is outside the recorded source ID set')
+      document_output_map=JSON.parse(provenance['source_document_handle_to_output_edge_persistent_ids_json'].to_s)
+      handle_output_map=JSON.parse(provenance['source_handle_to_output_edge_persistent_ids_json'].to_s)
+      assert!(!document_output_map.empty? && !handle_output_map.empty?,
+              'Group recovery did not persist imported DXF handle → recovered output Edge indexes')
+      assert!(provenance['source_document_sha256']=='c'*64,
+              'Group recovery did not retain the source document SHA-256')
+      document_handle_map=JSON.parse(provenance['source_document_handle_to_imported_edge_persistent_ids_json'].to_s)
+      assert!(document_handle_map.keys.length==source_edges.length,
+              'Group recovery document-scoped handle index is incomplete')
+      imported_map=JSON.parse(provenance['source_entity_segment_to_imported_edge_persistent_ids_json'].to_s)
+      recovered_map=JSON.parse(provenance['source_entity_segment_to_output_edge_persistent_ids_json'].to_s)
+      assert!(imported_map.length==source_edges.length && recovered_map.length==source_edges.length,
+              'Group recovery did not preserve every DXF source segment bridge row')
+      imported_map.each do |row|
+        assert!(row['source_document_sha256']=='c'*64,
+                'DXF source segment mapping lost its source document identity')
+        scoped_key="#{row['source_document_sha256']}:#{row['source_entity_handle']}"
+        expected_output_ids=output.map(&:persistent_id).sort
+        assert!(document_handle_map[scoped_key]==row['imported_edge_persistent_ids'],
+                'document-scoped DXF handle index does not match imported Edge IDs')
+        assert!(document_output_map[scoped_key]==expected_output_ids,
+                'document-scoped DXF handle index does not match recovered output Edge IDs')
+        assert!(handle_output_map[row['source_entity_handle']]==expected_output_ids,
+                'DXF handle index does not match recovered output Edge IDs')
+        assert!(row['imported_edge_persistent_ids'].length==1 &&
+                source_persistent_ids.include?(row['imported_edge_persistent_ids'].first),
+                'DXF segment → imported SketchUp Edge persistent_id mapping is invalid')
+        assert!(row['recovered_output_edge_persistent_ids'].sort==output.map(&:persistent_id).sort,
+                'DXF segment → recovered output Edge persistent_id mapping is incomplete')
+        assert!(row['mapping_scope']=='source_group_recovery_many_to_many',
+                'Group Recovery source segment mapping scope is mislabeled')
+      end
+      review=edge.attribute_dictionary('LinesToArcs3 TopologyReview',false)
+      assert!(review && review['schema']=='lta-r3-topology-review-v1',
+              'Group recovery output did not persist the shared topology review schema')
+      assert!(review['session_json']==record[:topology_review_session_json] &&
+              review['decisions_json']==record[:topology_review_decisions_json],
+              'Group recovery output topology review metadata readback mismatch')
+    end
+    assert!(LinesToArcs3::Commands.respond_to?(:preview_imported_groups),
+            'selected Group recovery command is not registered in Commands')
+    {selected_group_recovery:true,group_preserved:true,transform_preserved:true,
+     native_arc_curve:true,output_edges:output.length}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
+  # Mixed DXF LWPOLYLINE output must pass the same final native-result
+  # gate after the Builder has created both a straight Edge and an ArcCurve.
+  def test_mixed_analytic_composite_native_output(model)
+    payload={
+      'schema'=>'lta-vector-paths-v1',
+      'pdf_sha256'=>'a'*64,
+      'page_width_pt'=>20.0,'page_height_pt'=>20.0,
+      'source_format'=>'dxf',
+      'strokes'=>[{
+        'source_path'=>1,'source_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
+        'closed'=>false,'segments'=>[
+          {'type'=>'line','p'=>[[0.0,10.0],[10.0,10.0]],
+           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
+           'source_entity_segment_index'=>0,
+           'source_geometry'=>{'source_segment_type'=>'line','p'=>[[0.0,10.0],[10.0,10.0]]}},
+          {'type'=>'circular_arc','center'=>[0.0,10.0],'rx'=>10.0,'ry'=>10.0,
+           'rotation_rad'=>0.0,'start_rad'=>0.0,'sweep_rad'=>-Math::PI/2.0,
+           'p'=>[[10.0,10.0],[0.0,0.0]],
+           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
+           'source_entity_segment_index'=>1,
+           'source_geometry'=>{'source_segment_type'=>'circular_arc','p'=>[[10.0,10.0],[0.0,0.0]],
+             'center'=>[0.0,10.0],'rx'=>10.0,'ry'=>10.0,'rotation_rad'=>0.0,
+             'start_rad'=>0.0,'sweep_rad'=>Math::PI/2.0}}
+        ]
+      }]
+    }
+    calibration=LinesToArcs3::VectorPaths.calibration(
+      payload,mode: :source_unit_mm,source_unit:'mm')
+    record=LinesToArcs3::VectorPaths.fit_strokes(payload,calibration).first
+    fit=record.fetch(:fit)
+    assert!(fit[:accepted] && fit[:model_type]==:composite,
+            "mixed DXF path did not retain native composite semantics: #{fit.inspect}")
+    group=model.active_entities.add_group
+    stroke=group.entities.add_group
+    segment_outputs=LinesToArcs3::SketchUpBuilder.create_with_segment_outputs(
+      stroke.entities,fit,tolerance_mm:0.10,transform:stroke.transformation)
+    edges=segment_outputs.flat_map { |item| item[:edges] }
+    validator=LinesToArcs3::VectorPDFPreviewTool.allocate
+    assert!(validator.send(:assert_native_result!,edges,fit),
+            'final vector import native-result validator rejected mixed composite')
+    provenance=validator.send(:write_stroke_provenance!,stroke,edges,record,segment_outputs:segment_outputs)
+    assert!(provenance[:source_entity_handles]==['40'],
+            'DXF source handle was not retained on the imported stroke')
+    expected_ids=edges.map(&:persistent_id).sort
+    stored_ids=JSON.parse(stroke.get_attribute('LinesToArcs3 VectorImport','output_edge_persistent_ids_json').to_s).sort
+    assert!(stored_ids==expected_ids,
+            'DXF source stroke was not mapped to its output Edge persistent_ids')
+    assert!(edges.all? do |edge|
+      edge.get_attribute('LinesToArcs3 Provenance','schema')=='lta-r83-vector-provenance-v1'
+    end,'imported Edge did not retain DXF source provenance')
+    segment_map=JSON.parse(stroke.get_attribute(
+      'LinesToArcs3 VectorImport','source_entity_segment_to_output_edge_persistent_ids_json').to_s)
+    assert!(segment_map.length==2,'mixed DXF import did not retain both source segment mapping rows')
+    assert!(segment_map.all? { |row| row['source_document_sha256']=='a'*64 },
+            'mixed DXF segment map did not retain its source file SHA-256')
+    line_map=segment_map.find { |row| row['source_entity_segment_index']==0 }
+    arc_map=segment_map.find { |row| row['source_entity_segment_index']==1 }
+    assert!(line_map && line_map['mapping_scope']=='exact_dxf_line_segment' &&
+            line_map['output_edge_persistent_ids'].length==1,
+            'DXF line segment did not map to exactly one native SketchUp Edge')
+    assert!(arc_map && arc_map['mapping_scope']=='analytic_curve_component' &&
+            arc_map['output_edge_persistent_ids'].length>1,
+            'DXF Bulge segment did not map to its complete native ArcCurve Edge set')
+    edges.each do |edge|
+      rows=JSON.parse(edge.get_attribute('LinesToArcs3 Provenance',
+        'source_entity_segment_to_output_edge_persistent_ids_json').to_s)
+      assert!(!rows.empty? && rows.all? { |row| row['output_edge_persistent_ids'].include?(edge.persistent_id) },
+              'imported Edge does not point back to its DXF source segment mapping')
+    end
+    arc_curves=edges.filter_map { |edge| edge.curve if edge.respond_to?(:curve) }.uniq
+      .select { |curve| curve.is_a?(Sketchup::ArcCurve) }
+    assert!(arc_curves.length==1,'mixed DXF composite did not produce exactly one native ArcCurve')
+    {mixed_analytic_composite:true,edge_count:edges.length,native_arc_curves:arc_curves.length}
+  ensure
+    group.erase! if group && group.valid?
+  end
+
+  # A nested Group can be owned by a Group while still living inside a shared
+  # ComponentDefinition. The full instance path must therefore be checked.
+  def test_nested_shared_component_definition_is_protected(model)
+    definition=model.definitions.add('LTA R83 Shared Definition Probe')
+    nested=definition.entities.add_group
+    nested.entities.add_line([0,0,0],[10.mm,0,0])
+    first=model.entities.add_instance(definition,Geom::Transformation.new)
+    second=model.entities.add_instance(definition,Geom::Transformation.translation(Geom::Vector3d.new(100.mm,0,0)))
+    message=nil
+    begin
+      LinesToArcs3::SketchUpBuilder.assert_mutation_context_safe!(
+        nested.entities,path:[first,nested])
+    rescue StandardError => e
+      message=e.message
+    end
+    assert!(message && message.include?('nested shared component definition'),
+            'nested shared ComponentDefinition was not protected')
+    {nested_shared_component_protected:true,used_instances:definition.count_used_instances}
+  ensure
+    first.erase! if first && first.valid?
+    second.erase! if second && second.valid?
+  end
+
   def run!
     version = Sketchup.version.to_s
     assert!(version.start_with?('26'), "expected SketchUp 2026, detected #{version}")
@@ -131,7 +559,15 @@ module LTA_R83_HostAcceptance
     entities = model.active_entities
     before_count = entities.length
     results = {}
+    results[:shared_topology_review_session] = test_shared_topology_review_session_on_host
+    results[:shared_topology_review_session_3d] = test_shared_topology_review_session_3d_on_host
+    results[:aligned_endpoint_default_separate] = test_aligned_endpoint_default_separate(model)
+    results[:spatial_endpoint_to_segment_review] = test_spatial_endpoint_to_segment_review
+    results[:native_multi_junction_batch] = test_native_multi_junction_batch(model)
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
+    results[:group_recovery_transaction] = test_group_recovery_transaction(model)
+    results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
+    results[:nested_shared_component_protection] = test_nested_shared_component_definition_is_protected(model)
     model.start_operation('R83 temporary host acceptance', true)
     begin
       # Real SketchUp Edge -> Collector -> world-mm arrays -> HybridEngine, 25 samples.
@@ -202,7 +638,8 @@ module LTA_R83_HostAcceptance
       assert!(end_analysis[:issues].length == 1 &&
               end_analysis[:issues].first[:type] == :aligned_endpoints_not_welded,
               "whole-stroke endpoint contact was not kept for explicit review")
-      results[:whole_stroke_endpoints] = 'kept separate pending explicit review'
+      assert!(end_analysis[:requires_explicit_review]==false,'aligned endpoint safe-default review contract changed unexpectedly')
+      results[:whole_stroke_endpoints] = 'default separate; CONNECT requires explicit native approval'
     ensure
       model.abort_operation
     end
@@ -218,7 +655,7 @@ module LTA_R83_HostAcceptance
       note: 'Temporary operation aborted after readback; this script does not certify save/reopen or user-driven Undo/Redo.'
     }
     puts("R83_HOST_ACCEPTANCE_RESULT=#{JSON.generate(report)}")
-    UI.messagebox("R83 实机检查通过：25 点采集、原生 ARC 回读、群组变换、内部顶点交叉、T 形连接及原生 Vertex。\n临时测试几何已回滚。")
+    UI.messagebox("R83 实机检查通过：统一 2D/3D 拓扑审核、3D 端点—线段间隙门禁、精确端点默认分离/显式连接、Group 审核记录回读、多连接点、混合 LINE+ARC、来源追溯、25 点采集、原生 ARC 回读及群组变换。\n临时测试几何已回滚。")
     report
   rescue StandardError => e
     puts("R83_HOST_ACCEPTANCE_FAILURE=#{e.class}: #{e.message}")

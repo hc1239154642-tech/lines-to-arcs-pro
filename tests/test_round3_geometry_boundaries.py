@@ -4,7 +4,7 @@ Run before fixes to retain reproducible regressions.
 import sys,unittest,math,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'lines_to_arcs_3_vectorp1_round3_geom_test'/'tools'))
+sys.path.insert(0,str(ROOT/'r83_baseline_source'/'lines_to_arcs_3_r83_nativejunction_test'/'tools'))
 import vector_p1_extract as v
 
 def extract(s):

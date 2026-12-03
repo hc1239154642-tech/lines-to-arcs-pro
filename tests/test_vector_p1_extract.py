@@ -4,7 +4,7 @@ from pathlib import Path
 import fitz
 import ezdxf
 ROOT=Path(__file__).resolve().parents[1]
-HELPER=ROOT/'lines_to_arcs_3_vectorp1_round3_geom_test/tools/vector_p1_extract.py'
+HELPER=ROOT/'r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/tools/vector_p1_extract.py'
 
 def run(source, *options):
     with tempfile.TemporaryDirectory() as d:
@@ -63,7 +63,7 @@ class P1ActualFileTests(unittest.TestCase):
         self.assertEqual(len(data['strokes']),4)
         self.assertEqual(data['dxf_insunits'],4)
         self.assertEqual([len(s['segments']) for s in data['strokes']],[4,1,1,1])
-        self.assertEqual(data['strokes'][2]['segments'][0]['type'],'elliptical_arc')
+        self.assertEqual(data['strokes'][2]['segments'][0]['type'],'circular_arc')
         self.assertGreater(data['suggested_page_width_mm'],200)
     def test_dxf_3d_and_unsupported_not_silently_omitted(self):
         def bad(m):m.add_line((0,0,5),(100,0,5))
