@@ -4,13 +4,13 @@
 
 - 仓库：`hc1239154642-tech/lines-to-arcs-pro`
 - 集成分支：`feature/lta011-dxf-recovery-r83`
-- 安装包源码提交：`7df70d515abddffa9832ddfda6c7adcc7d4420f7`
-- 安装包源码树：`d4c496533c7898ed00e8fbb46a6d301ea057fbee`
-- 制品提交（包含安装包、SHA、Manifest 与 README 同步）：`9548d71660da34c4f644632efd6f3ff26caa7f50`
+- 功能源码基线提交：`7df70d515abddffa9832ddfda6c7adcc7d4420f7`。
+- 该源码树：`d4c496533c7898ed00e8fbb46a6d301ea057fbee`。
+- 当前 RBZ 的精确构建提交、构建树、包大小和 SHA-256，以 `artifacts/` 内最新 Manifest、SHA 文件及 RBZ 内 `BUILD-IDENTITY.json` 为准；CI 每次重新构建后这些值会更新。
 - 内部版本：`3.0.0-beta.12-r8-test.9`
 - 分类：`TEST ONLY`
 
-注意：`7df70d5` 是实际打包源码提交；`9548d71` 是随后将已构建 RBZ 和构建元数据提交到集成分支的制品提交。两者职责不同，不是版本冲突。
+注意：功能源码基线与 CI 构建提交是不同概念。CI 会将本次构建输入提交写入 RBZ 的构建身份；不能把历史构建提交硬编码成永远不变的当前版本。
 
 ## 安装包
 
@@ -21,12 +21,12 @@
 | Manifest | `artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.manifest.json` |
 | 构建身份 | RBZ 内部 `lines_to_arcs_3_r83_nativejunction_test/BUILD-IDENTITY.json` |
 
-制品核对值：
+制品核对：
 
-- 文件大小：218,251 bytes
-- SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`
-- ZIP 条目：54
-- ZIP CRC：本次上传文件本地核验通过
+- 文件大小和 SHA-256：读取当前 `.manifest.json` 与 `.sha256` 文件。
+- 包内构建提交和构建树：读取 RBZ 内 `BUILD-IDENTITY.json`。
+- ZIP 条目和 CRC：对下载的当前 RBZ 执行完整性检查。
+- 不要复制历史消息中的 SHA 或按文件名判断新旧。
 
 ## 源码目录
 
