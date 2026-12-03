@@ -276,7 +276,7 @@ module LinesToArcs3
       true
     end
 
-    def assert_mutation_context_safe!(entities)
+    def assert_mutation_context_safe!(entities,path: [])
       owner = entities.parent
       if owner.respond_to?(:live_component?) && owner.live_component?
         raise 'live component definitions are protected from direct geometry replacement'
@@ -288,6 +288,27 @@ module LinesToArcs3
         used_instances = owner.count_used_instances
         if used_instances && used_instances > 1
           raise "shared component definition is protected (used instances: #{used_instances}); make the instance unique first"
+        end
+      end
+      # A nested Group may be owned by a Group object even though it lives
+      # inside a shared ComponentDefinition. Check every ComponentInstance
+      # along the selected/active path, not only Entities#parent.
+      if defined?(Sketchup::ComponentInstance)
+        Array(path).each do |instance|
+          next unless instance.is_a?(Sketchup::ComponentInstance)
+          definition=instance.definition
+          if definition.respond_to?(:live_component?) && definition.live_component?
+            raise 'live component definitions are protected from nested Group recovery'
+          end
+          if definition.respond_to?(:procedural?) && definition.procedural?
+            raise 'procedural component definitions are protected from nested Group recovery'
+          end
+          if definition.respond_to?(:count_used_instances)
+            used=definition.count_used_instances
+            if used && used>1
+              raise "nested shared component definition is protected (used instances: #{used}); make the instance unique first"
+            end
+          end
         end
       end
       true
@@ -348,6 +369,7 @@ module LinesToArcs3
         raise 'unaccepted candidate' unless result[:accepted]
         preflight_total_budget!(result, tolerance_mm: tolerance_mm)
         raise 'invalid or empty source edges' if edges.empty? || !edges.all?(&:valid?)
+        assert_mutation_context_safe!(entities,path:record[:path])
         raise 'face boundary conversion is protected' if edges.any? { |e| !e.faces.empty? }
         raise 'source edges belong to a different target context' unless edges.all? { |e| e.parent == entities.parent }
         assert_single_chain_connected!(edges)

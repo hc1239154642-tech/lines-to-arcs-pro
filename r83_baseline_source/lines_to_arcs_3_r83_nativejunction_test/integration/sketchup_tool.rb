@@ -327,8 +327,11 @@ module LinesToArcs3
           next
         end
         begin
+          # Include the active edit path as well as nested Group/Component path.
+          full_path=(model.active_path || [])+Array(entry[:path])
+          entry=entry.merge(path:full_path)
           # Refuse shared/live/procedural component definitions before preview.
-          SketchUpBuilder.assert_mutation_context_safe!(entry[:entities])
+          SketchUpBuilder.assert_mutation_context_safe!(entry[:entities],path:full_path)
         rescue StandardError => e
           skipped << entry.merge(reason: :mutation_context_protected,detail:e.message)
           next
