@@ -148,6 +148,25 @@ module LinesToArcs3
       end
     end
 
+    # Return one output Edge group per native fit child so DXF source
+    # segments can be mapped to the exact line or ArcCurve component that
+    # represents them. The ordinary create API remains unchanged.
+    def create_with_segment_outputs(entities,result,tolerance_mm:PrecisionStandard::LIMIT_MM,
+                                    transform:nil)
+      raise ArgumentError,'fit result was not accepted' unless result && result[:accepted]
+      preflight_total_budget!(result,tolerance_mm:tolerance_mm)
+      transform ||= Geom::Transformation.new
+      parts=result[:model_type]==:composite ? Array(result[:segments]) : [result]
+      raise 'native composite has no child segments' if parts.empty?
+      parts.map do |part|
+        edges=create(entities,part,tolerance_mm:tolerance_mm,transform:transform,
+                     budget_prechecked:true)
+        raise 'native fit child produced no valid output Edges' unless
+          edges.is_a?(Array) && !edges.empty? && edges.all?(&:valid?)
+        {fit:part,edges:edges}
+      end
+    end
+
     # Selected interior vertices must not carry edges outside the replacement
     # set. Otherwise the converted curve could disconnect a neighboring branch.
     def assert_source_topology_safe!(source_edges)
@@ -615,6 +634,97 @@ module LinesToArcs3
       end.map { |value| Integer(value) }
       transform=record[:transform]
       transform_values=transform.respond_to?(:to_a) ? transform.to_a.map(&:to_f) : nil
+
+      refs_by_key={}
+      imported_ids_by_key=Hash.new { |hash,key| hash[key]=[] }
+      handles=[]
+      types=[]
+      source_documents=[]
+      upstream_schemas=[]
+      snapshots.each do |snapshot|
+        dictionaries=snapshot[:dictionaries] || {}
+        upstream=dictionaries['LinesToArcs3 Provenance'] || {}
+        upstream_schemas << upstream['schema'].to_s unless upstream['schema'].to_s.empty?
+        source_documents << upstream['source_document_sha256'].to_s unless upstream['source_document_sha256'].to_s.empty?
+        raw_handles=upstream['source_entity_handles_json']
+        raw_types=upstream['source_entity_types_json']
+        raw_refs=upstream['source_entity_segments_json']
+        entity_handles=raw_handles.nil? || raw_handles.to_s.empty? ? [] : JSON.parse(raw_handles.to_s)
+        entity_types=raw_types.nil? || raw_types.to_s.empty? ? [] : JSON.parse(raw_types.to_s)
+        entity_refs=raw_refs.nil? || raw_refs.to_s.empty? ? [] : JSON.parse(raw_refs.to_s)
+        raise 'upstream DXF source handles are malformed' unless entity_handles.is_a?(Array)
+        raise 'upstream DXF source types are malformed' unless entity_types.is_a?(Array)
+        raise 'upstream DXF source segment references are malformed' unless entity_refs.is_a?(Array)
+        handles.concat(entity_handles.map(&:to_s))
+        types.concat(entity_types.map(&:to_s))
+        entity_refs.each do |ref|
+          raise 'upstream DXF source segment reference is malformed' unless ref.is_a?(Hash)
+          handle=(ref['source_entity_handle'] || '').to_s
+          type=(ref['source_entity_type'] || '').to_s
+          index=Integer(ref['source_entity_segment_index'])
+          document_sha=(ref['source_document_sha256'] || '').to_s
+          source_documents << document_sha unless document_sha.empty?
+          geometry=ref['source_geometry']
+          raise 'upstream DXF source segment identity is incomplete' if handle.empty? || type.empty? || index.negative? || !geometry.is_a?(Hash)
+          raise 'upstream DXF source document SHA-256 is invalid' if !document_sha.empty? && !document_sha.match?(/\A[0-9a-f]{64}\z/)
+          source_edge_id=snapshot[:persistent_id]
+          raise 'cannot bridge DXF provenance without source Edge persistent_id' unless source_edge_id
+          key=[document_sha,handle,type,index]
+          geometry_json=JSON.generate(geometry)
+          current=refs_by_key[key]
+          if current
+            raise 'conflicting upstream DXF geometry for one source segment identity' unless current[:geometry_json]==geometry_json
+          else
+            refs_by_key[key]={source_document_sha256:document_sha.empty? ? nil : document_sha,
+              source_entity_handle:handle,source_entity_type:type,
+              source_entity_segment_index:index,source_geometry:geometry,geometry_json:geometry_json}
+          end
+          imported_ids_by_key[key] << Integer(source_edge_id)
+          handles << handle
+          types << type
+        end
+      end
+      handles=handles.reject(&:empty?).uniq.sort
+      types=types.reject(&:empty?).uniq.sort
+      output_ids=created_edges.filter_map { |edge| edge.persistent_id if edge.respond_to?(:persistent_id) }
+                              .map { |value| Integer(value) }.uniq.sort
+      unless refs_by_key.empty?
+        raise 'cannot bridge DXF provenance without output Edge persistent_ids' unless output_ids.length==created_edges.length
+      end
+      segment_rows=refs_by_key.keys.sort.map do |key|
+        ref=refs_by_key.fetch(key)
+        {source_document_sha256:ref[:source_document_sha256],
+         source_entity_handle:ref[:source_entity_handle],
+         source_entity_type:ref[:source_entity_type],
+         source_entity_segment_index:ref[:source_entity_segment_index],
+         source_geometry:ref[:source_geometry],
+         imported_edge_persistent_ids:imported_ids_by_key[key].uniq.sort,
+         recovered_output_edge_persistent_ids:output_ids,
+         mapping_scope:'source_group_recovery_many_to_many'}
+      end
+      handle_imported=Hash.new { |hash,key| hash[key]=[] }
+      handles.each do |handle|
+        snapshots.each do |snapshot|
+          upstream=(snapshot[:dictionaries] || {})['LinesToArcs3 Provenance'] || {}
+          raw=upstream['source_entity_handles_json']
+          row_handles=raw.nil? || raw.to_s.empty? ? [] : JSON.parse(raw.to_s)
+          row_refs=upstream['source_entity_segments_json']
+          row_refs=row_refs.nil? || row_refs.to_s.empty? ? [] : JSON.parse(row_refs.to_s)
+          if row_handles.map(&:to_s).include?(handle) || row_refs.any? { |ref| ref['source_entity_handle'].to_s==handle }
+            handle_imported[handle] << snapshot[:persistent_id] if snapshot[:persistent_id]
+          end
+        end
+      end
+      handle_imported.each_value(&:uniq!)
+      document_handle_imported=Hash.new { |hash,key| hash[key]=[] }
+      segment_rows.each do |row|
+        key=row[:source_document_sha256].to_s.empty? ? row[:source_entity_handle] : "#{row[:source_document_sha256]}:#{row[:source_entity_handle]}"
+        document_handle_imported[key].concat(row[:imported_edge_persistent_ids])
+      end
+      document_handle_imported.each_value(&:uniq!)
+      document_handle_output=document_handle_imported.keys.to_h { |key| [key,output_ids] }
+      handle_output=handles.to_h { |handle| [handle,output_ids] }
+      source_documents=source_documents.uniq.sort
       dict='LinesToArcs3 Provenance'
       created_edges.each do |edge|
         midpoint=Geom::Point3d.new(
@@ -624,16 +734,37 @@ module LinesToArcs3
         nearest=snapshots.min_by { |item| item[:midpoint].distance(midpoint) }
         prior_schema=edge.get_attribute(dict,'schema')
         edge.set_attribute(dict,'upstream_schema',prior_schema) if prior_schema && prior_schema!='lta-r83-sketchup-provenance-v1'
+        edge.set_attribute(dict,'upstream_schemas_json',JSON.generate(upstream_schemas.uniq.sort)) unless upstream_schemas.empty?
         edge.set_attribute(dict,'schema','lta-r83-sketchup-provenance-v1')
         edge.set_attribute(dict,'source_edge_persistent_ids_json',JSON.generate(source_ids))
         edge.set_attribute(dict,'source_edge_count',source_ids.length)
+        output_edge_id=edge.persistent_id if edge.respond_to?(:persistent_id)
+        edge.set_attribute(dict,'source_output_edge_persistent_id',Integer(output_edge_id)) if output_edge_id
         edge.set_attribute(dict,'source_container_path_persistent_ids_json',JSON.generate(path_ids))
-        edge.set_attribute(dict,'source_mapping_method','nearest_source_edge_midpoint_hint')
+        edge.set_attribute(dict,'source_entity_handles_json',JSON.generate(handles))
+        edge.set_attribute(dict,'source_entity_types_json',JSON.generate(types))
+        edge.set_attribute(dict,'source_entity_segments_json',JSON.generate(segment_rows.map do |item|
+          item.reject { |key,_value| [:imported_edge_persistent_ids,:recovered_output_edge_persistent_ids,:mapping_scope].include?(key) }
+        end))
+        edge.set_attribute(dict,'source_entity_segment_to_imported_edge_persistent_ids_json',JSON.generate(segment_rows))
+        edge.set_attribute(dict,'source_entity_segment_to_output_edge_persistent_ids_json',JSON.generate(segment_rows))
+        edge.set_attribute(dict,'source_entity_segment_mapping_scope','source_group_recovery_many_to_many') unless segment_rows.empty?
+        edge.set_attribute(dict,'source_handle_to_imported_edge_persistent_ids_json',JSON.generate(handle_imported)) unless handles.empty?
+        edge.set_attribute(dict,'source_handle_to_output_edge_persistent_ids_json',JSON.generate(handle_output)) unless handles.empty?
+        edge.set_attribute(dict,'source_document_handle_to_imported_edge_persistent_ids_json',JSON.generate(document_handle_imported)) unless document_handle_imported.empty?
+        edge.set_attribute(dict,'source_document_handle_to_output_edge_persistent_ids_json',JSON.generate(document_handle_output)) unless document_handle_output.empty?
+        edge.set_attribute(dict,'source_document_sha256s_json',JSON.generate(source_documents)) unless source_documents.empty?
+        edge.set_attribute(dict,'source_document_sha256',source_documents.first) if source_documents.length==1
+        edge.set_attribute(dict,'source_mapping_method',segment_rows.empty? ?
+          'nearest_source_edge_midpoint_hint' : 'source_group_recovery_many_to_many')
+        edge.set_attribute(dict,'nearest_source_edge_mapping_method','nearest_source_edge_midpoint_hint')
         edge.set_attribute(dict,'source_geometry_kind',record.dig(:fit,:model_type).to_s)
         edge.set_attribute(dict,'source_coordinate_frame','world_mm')
         edge.set_attribute(dict,'source_transform_json',JSON.generate(transform_values)) if transform_values
         if nearest && nearest[:persistent_id]
-          edge.set_attribute(dict,'nearest_source_edge_persistent_id',Integer(nearest[:persistent_id]))
+          hint_id=Integer(nearest[:persistent_id])
+          edge.set_attribute(dict,'nearest_source_edge_persistent_id',hint_id)
+          edge.set_attribute(dict,'source_edge_persistent_id_hint',hint_id)
         end
         review_json=record[:topology_review_session_json]
         if review_json

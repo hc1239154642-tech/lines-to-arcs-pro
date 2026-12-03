@@ -215,8 +215,13 @@ module LTA_R83_HostAcceptance
     ]
     records.each_with_index do |item,index|
       item[:source_path]=index+1
-      item[:source_entity_handles]=["HOST-BATCH-#{index+1}"]
+      handle="HOST-BATCH-#{index+1}"
+      item[:source_entity_handles]=[handle]
       item[:source_entity_types]=['LINE']
+      item[:source_entity_segments]=[{
+        source_entity_handle:handle,source_entity_type:'LINE',source_entity_segment_index:0,
+        source_geometry:{'source_segment_type'=>'line','p'=>item[:points]}
+      }]
     end
     analysis=LinesToArcs3::TopologyReview.analyze(records)
     assert!(analysis[:complete],'multi-junction topology analysis incomplete')
@@ -243,6 +248,16 @@ module LTA_R83_HostAcceptance
       assert!(!ids.empty? && ids.all? do |id|
         group.entities.grep(Sketchup::Edge).any? { |edge| edge.persistent_id==id }
       end,"multi-junction source handle HOST-BATCH-#{index+1} has no valid output Edge mapping")
+    end
+    segment_map=JSON.parse(group.get_attribute(
+      'LinesToArcs3 VectorImport','source_entity_segment_to_output_edge_persistent_ids_json').to_s)
+    assert!(segment_map.length==records.length,
+            'native graph did not persist one DXF source segment mapping per source stroke')
+    segment_map.each do |row|
+      expected=source_map.fetch(row['source_entity_handle'])
+      assert!(row['output_edge_persistent_ids'].sort==expected.sort &&
+              row['mapping_scope']=='source_stroke_graph',
+              'native graph source segment mapping does not match its source-stroke Edge set')
     end
     {multi_junction_batch:true,junctions:evidence[:junction_count],
      edges:evidence[:edge_count],source_handles_mapped:source_map.keys.length}
@@ -324,7 +339,14 @@ module LTA_R83_HostAcceptance
     source_edges.first.set_attribute('LTA R83 Acceptance','group_recovery_probe','preserve')
     source_edges.each_with_index do |edge,index|
       edge.set_attribute('LinesToArcs3 Provenance','schema','lta-r83-vector-provenance-v1')
-      edge.set_attribute('LinesToArcs3 Provenance','source_entity_handles_json',JSON.generate(["DXF-GROUP-#{index+1}"]))
+      handle="DXF-GROUP-#{index+1}"
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_handles_json',JSON.generate([handle]))
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_types_json',JSON.generate(['LWPOLYLINE']))
+      edge.set_attribute('LinesToArcs3 Provenance','source_entity_segments_json',JSON.generate([
+        {source_document_sha256:'c'*64,source_entity_handle:handle,source_entity_type:'LWPOLYLINE',
+         source_entity_segment_index:index,
+         source_geometry:{source_segment_type:'line',p:[[index.to_f,0.0],[index.to_f+1.0,0.0]]}}
+      ]))
     end
     source_persistent_ids=source_edges.map(&:persistent_id).sort
     group_persistent_id=group.persistent_id
@@ -368,14 +390,41 @@ module LTA_R83_HostAcceptance
       upstream_handles=JSON.parse(provenance['source_entity_handles_json'].to_s)
       assert!(!upstream_handles.empty? && upstream_handles.all? { |handle| handle.start_with?('DXF-GROUP-') },
               'Group recovery lost upstream DXF entity handles')
-      assert!(provenance['source_mapping_method']=='nearest_source_edge_midpoint_hint',
-              'source-to-output mapping was not labelled as a hint')
+      assert!(provenance['source_mapping_method']=='source_group_recovery_many_to_many',
+              'DXF source segment to recovered output mapping was not labelled many-to-many')
+      assert!(provenance['nearest_source_edge_mapping_method']=='nearest_source_edge_midpoint_hint',
+              'nearest Edge correspondence was not explicitly labelled as a hint')
       output_id=provenance['source_output_edge_persistent_id'].to_i
       assert!(output_id==edge.persistent_id,
               'Group recovery output Edge persistent_id was not stored accurately')
       hint_id=provenance['source_edge_persistent_id_hint'].to_i
       assert!(source_persistent_ids.include?(hint_id),
               'Group recovery nearest-source Edge hint is outside the recorded source ID set')
+      assert!(provenance['source_output_edge_persistent_id'].to_i==edge.persistent_id,
+              'Group recovery output Edge persistent_id was not stored accurately')
+      assert!(provenance['source_document_sha256']=='c'*64,
+              'Group recovery did not retain the source document SHA-256')
+      document_handle_map=JSON.parse(provenance['source_document_handle_to_imported_edge_persistent_ids_json'].to_s)
+      assert!(document_handle_map.keys.length==source_edges.length,
+              'Group recovery document-scoped handle index is incomplete')
+      imported_map=JSON.parse(provenance['source_entity_segment_to_imported_edge_persistent_ids_json'].to_s)
+      recovered_map=JSON.parse(provenance['source_entity_segment_to_output_edge_persistent_ids_json'].to_s)
+      assert!(imported_map.length==source_edges.length && recovered_map.length==source_edges.length,
+              'Group recovery did not preserve every DXF source segment bridge row')
+      imported_map.each do |row|
+        assert!(row['source_document_sha256']=='c'*64,
+                'DXF source segment mapping lost its source document identity')
+        scoped_key="#{row['source_document_sha256']}:#{row['source_entity_handle']}"
+        assert!(document_handle_map[scoped_key]==row['imported_edge_persistent_ids'],
+                'document-scoped DXF handle index does not match imported Edge IDs')
+        assert!(row['imported_edge_persistent_ids'].length==1 &&
+                source_persistent_ids.include?(row['imported_edge_persistent_ids'].first),
+                'DXF segment → imported SketchUp Edge persistent_id mapping is invalid')
+        assert!(row['recovered_output_edge_persistent_ids'].sort==output.map(&:persistent_id).sort,
+                'DXF segment → recovered output Edge persistent_id mapping is incomplete')
+        assert!(row['mapping_scope']=='source_group_recovery_many_to_many',
+                'Group Recovery source segment mapping scope is mislabeled')
+      end
       review=edge.attribute_dictionary('LinesToArcs3 TopologyReview',false)
       assert!(review && review['schema']=='lta-r3-topology-review-v1',
               'Group recovery output did not persist the shared topology review schema')
@@ -403,11 +452,17 @@ module LTA_R83_HostAcceptance
         'source_path'=>1,'source_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
         'closed'=>false,'segments'=>[
           {'type'=>'line','p'=>[[0.0,10.0],[10.0,10.0]],
-           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE'},
+           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
+           'source_entity_segment_index'=>0,
+           'source_geometry'=>{'source_segment_type'=>'line','p'=>[[0.0,10.0],[10.0,10.0]]}},
           {'type'=>'circular_arc','center'=>[0.0,10.0],'rx'=>10.0,'ry'=>10.0,
            'rotation_rad'=>0.0,'start_rad'=>0.0,'sweep_rad'=>-Math::PI/2.0,
            'p'=>[[10.0,10.0],[0.0,0.0]],
-           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE'}
+           'source_entity_handle'=>'40','source_entity_type'=>'LWPOLYLINE',
+           'source_entity_segment_index'=>1,
+           'source_geometry'=>{'source_segment_type'=>'circular_arc','p'=>[[10.0,10.0],[0.0,0.0]],
+             'center'=>[0.0,10.0],'rx'=>10.0,'ry'=>10.0,'rotation_rad'=>0.0,
+             'start_rad'=>0.0,'sweep_rad'=>Math::PI/2.0}}
         ]
       }]
     }
@@ -419,12 +474,13 @@ module LTA_R83_HostAcceptance
             "mixed DXF path did not retain native composite semantics: #{fit.inspect}")
     group=model.active_entities.add_group
     stroke=group.entities.add_group
-    edges=LinesToArcs3::SketchUpBuilder.create(
+    segment_outputs=LinesToArcs3::SketchUpBuilder.create_with_segment_outputs(
       stroke.entities,fit,tolerance_mm:0.10,transform:stroke.transformation)
+    edges=segment_outputs.flat_map { |item| item[:edges] }
     validator=LinesToArcs3::VectorPDFPreviewTool.allocate
     assert!(validator.send(:assert_native_result!,edges,fit),
             'final vector import native-result validator rejected mixed composite')
-    provenance=validator.send(:write_stroke_provenance!,stroke,edges,record)
+    provenance=validator.send(:write_stroke_provenance!,stroke,edges,record,segment_outputs:segment_outputs)
     assert!(provenance[:source_entity_handles]==['40'],
             'DXF source handle was not retained on the imported stroke')
     expected_ids=edges.map(&:persistent_id).sort
@@ -434,6 +490,25 @@ module LTA_R83_HostAcceptance
     assert!(edges.all? do |edge|
       edge.get_attribute('LinesToArcs3 Provenance','schema')=='lta-r83-vector-provenance-v1'
     end,'imported Edge did not retain DXF source provenance')
+    segment_map=JSON.parse(stroke.get_attribute(
+      'LinesToArcs3 VectorImport','source_entity_segment_to_output_edge_persistent_ids_json').to_s)
+    assert!(segment_map.length==2,'mixed DXF import did not retain both source segment mapping rows')
+    assert!(segment_map.all? { |row| row['source_document_sha256']=='a'*64 },
+            'mixed DXF segment map did not retain its source file SHA-256')
+    line_map=segment_map.find { |row| row['source_entity_segment_index']==0 }
+    arc_map=segment_map.find { |row| row['source_entity_segment_index']==1 }
+    assert!(line_map && line_map['mapping_scope']=='exact_dxf_line_segment' &&
+            line_map['output_edge_persistent_ids'].length==1,
+            'DXF line segment did not map to exactly one native SketchUp Edge')
+    assert!(arc_map && arc_map['mapping_scope']=='analytic_curve_component' &&
+            arc_map['output_edge_persistent_ids'].length>1,
+            'DXF Bulge segment did not map to its complete native ArcCurve Edge set')
+    edges.each do |edge|
+      rows=JSON.parse(edge.get_attribute('LinesToArcs3 Provenance',
+        'source_entity_segment_to_output_edge_persistent_ids_json').to_s)
+      assert!(!rows.empty? && rows.all? { |row| row['output_edge_persistent_ids'].include?(edge.persistent_id) },
+              'imported Edge does not point back to its DXF source segment mapping')
+    end
     arc_curves=edges.filter_map { |edge| edge.curve if edge.respond_to?(:curve) }.uniq
       .select { |curve| curve.is_a?(Sketchup::ArcCurve) }
     assert!(arc_curves.length==1,'mixed DXF composite did not produce exactly one native ArcCurve')

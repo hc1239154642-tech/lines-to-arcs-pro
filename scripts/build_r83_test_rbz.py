@@ -83,6 +83,29 @@ if missing_spatial_review:
 if unsafe_spatial_connect:
     raise SystemExit("3D topology issues incorrectly marked CONNECTABLE: " + ", ".join(unsafe_spatial_connect))
 
+# DXF entity/segment provenance must survive analytic fitting, SketchUp Edge
+# creation, native graph creation and subsequent imported-Group recovery.
+vector_paths_source = (EXT / "lib" / "lines_to_arcs3" / "vector_paths.rb").read_text(encoding="utf-8")
+builder_source = (EXT / "integration" / "sketchup_builder.rb").read_text(encoding="utf-8")
+vector_import_source = (EXT / "integration" / "vector_pdf_command.rb").read_text(encoding="utf-8")
+native_graph_source = (EXT / "lib" / "lines_to_arcs3" / "r83_native_topology.rb").read_text(encoding="utf-8")
+dxf_provenance_contract = {
+    "source_segment_identity_retained": "def source_segment_refs" in vector_paths_source,
+    "source_segment_output_map": "def source_segment_output_map" in vector_paths_source,
+    "native_fit_child_edge_groups": "def create_with_segment_outputs" in builder_source,
+    "imported_edge_source_segment_map": "source_entity_segment_to_output_edge_persistent_ids_json" in vector_import_source,
+    "group_recovery_imported_edge_bridge": "source_entity_segment_to_imported_edge_persistent_ids_json" in builder_source,
+    "group_recovery_output_edge_bridge": "source_entity_segment_to_output_edge_persistent_ids_json" in builder_source,
+    "native_graph_source_segment_map": "source_entity_segment_to_output_edge_persistent_ids_json" in native_graph_source,
+    "source_document_sha256_scoped_identity": "source_document_sha256" in vector_paths_source,
+    "document_scoped_handle_index_on_import": "source_document_handle_to_output_edge_persistent_ids_json" in vector_import_source,
+    "document_scoped_handle_index_on_group_recovery": "source_document_handle_to_imported_edge_persistent_ids_json" in builder_source,
+    "document_scoped_handle_index_on_native_graph": "source_document_handle_to_output_edge_persistent_ids_json" in native_graph_source,
+}
+missing_dxf_provenance = sorted(name for name,passed in dxf_provenance_contract.items() if not passed)
+if missing_dxf_provenance:
+    raise SystemExit("DXF source provenance bridge is incomplete: " + ", ".join(missing_dxf_provenance))
+
 loader = (EXT / "loader.rb").read_text(encoding="utf-8")
 icon_names = re.findall(r"'([a-z_]+)', LinesToArcs3::", loader)
 if not icon_names: raise SystemExit("No R83 toolbar icons registered")
@@ -133,6 +156,8 @@ identity = {
     "spatial_topology_issue_types": sorted(spatial_issue_types),
     "missing_spatial_review_required": missing_spatial_review,
     "spatial_connectable_issue_types": unsafe_spatial_connect,
+    "dxf_provenance_contract": dxf_provenance_contract,
+    "missing_dxf_provenance_contract": missing_dxf_provenance,
     "host_acceptance": "REQUIRED — not certified by this build",
     "host_acceptance_checklist": CHECKLIST.name,
     "host_acceptance_checklist_sha256": checklist_sha,
@@ -178,6 +203,8 @@ package_sha = sha256(RBZ.read_bytes())
     "spatial_topology_issue_types": sorted(spatial_issue_types),
     "missing_spatial_review_required": missing_spatial_review,
     "spatial_connectable_issue_types": unsafe_spatial_connect,
+    "dxf_provenance_contract": dxf_provenance_contract,
+    "missing_dxf_provenance_contract": missing_dxf_provenance,
     "classification": "TEST ONLY — Windows SketchUp 2026 host acceptance still required",
     "host_acceptance_checklist": CHECKLIST.name,
     "host_acceptance_checklist_sha256": checklist_sha,

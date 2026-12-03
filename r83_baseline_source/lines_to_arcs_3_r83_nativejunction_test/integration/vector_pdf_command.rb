@@ -220,6 +220,11 @@ module LinesToArcs3
         dict='LinesToArcs3 VectorImport'
         group.set_attribute(dict,'source_filename',File.basename(@pdf))
         group.set_attribute(dict,'source_format',@data['source_format'] || 'pdf')
+        if @data['source_format'].to_s=='dxf'
+          group.set_attribute(dict,'dxf_insunits',Integer(@data['dxf_insunits'] || 0))
+          group.set_attribute(dict,'dxf_original_bounds_json',JSON.generate(@data['dxf_original_bounds'] || []))
+          group.set_attribute(dict,'dxf_entity_semantics_preserved',@data['dxf_entity_semantics_preserved']==true)
+        end
         group.set_attribute(dict,'selected_pages_json',JSON.generate(@data['selected_pages'] || [@page]))
         group.set_attribute(dict,'excluded_by_filter_count',@data['excluded_by_filter_count'] || 0)
         group.set_attribute(dict,'ignored_non_curve_entities_json',JSON.generate(@data['ignored_non_curve_entities'] || {}))
@@ -251,10 +256,13 @@ module LinesToArcs3
             flatness.is_a?(Numeric) && flatness.finite? && flatness>=0 &&
             movement+flatness<=VectorPaths::TOTAL_TOLERANCE_MM
           native_readback = nil
+          segment_outputs = nil
           if native
             available=VectorPaths::TOTAL_TOLERANCE_MM-flatness-movement
             raise 'post-edit native geometry has no remaining error budget' if available<=0
-            created=SketchUpBuilder.create(stroke.entities,fit,tolerance_mm:available)
+            segment_outputs=SketchUpBuilder.create_with_segment_outputs(
+              stroke.entities,fit,tolerance_mm:available)
+            created=segment_outputs.flat_map { |item| item[:edges] }
           else
             pts=r[:points].map { |p| Geom::Point3d.new(p[0].mm,p[1].mm,p[2].mm) }
             created=stroke.entities.add_curve(pts)
@@ -266,7 +274,7 @@ module LinesToArcs3
             raise 'unexpected output Face / edge destruction' unless created.all?(&:valid?) && stroke.entities.grep(Sketchup::Face).empty?
           end
           assert_native_result!(created,fit) if native
-          write_stroke_provenance!(stroke,created,r)
+          write_stroke_provenance!(stroke,created,r,segment_outputs:segment_outputs)
           stroke.set_attribute(dict,'source_page',r[:source_page] || @page)
           stroke.set_attribute(dict,'source_layer',r[:source_layer] || 'default')
           stroke.set_attribute(dict,'source_color_hex',r[:source_color_hex].to_s)
@@ -329,30 +337,89 @@ module LinesToArcs3
     private
     # Fail closed if an accepted native arc was downgraded to a plain Curve
     # after creation, e.g. by a host-side merge or Face cleanup.
-    def write_stroke_provenance!(stroke,created,record)
+    def write_stroke_provenance!(stroke,created,record,segment_outputs:nil)
       source_handles=Array(record[:source_entity_handles]).map(&:to_s).reject(&:empty?).uniq
       source_types=Array(record[:source_entity_types]).map(&:to_s).reject(&:empty?).uniq
       source_segment_indices=Array(record[:source_entity_segment_indices]).map { |value| Integer(value) }
+      source_segments=Array(record[:source_entity_segments])
       output_edge_ids=created.filter_map { |edge| edge.persistent_id if edge.respond_to?(:persistent_id) }
+                             .map { |value| Integer(value) }.uniq.sort
+      raise 'DXF provenance requires persistent_id on every imported Edge' if
+        !source_segments.empty? && output_edge_ids.length!=created.length
+      children=segment_outputs || [{fit:record[:fit],edges:created}]
+      edge_id_groups=children.map do |item|
+        Array(item[:edges]).filter_map { |edge| edge.persistent_id if edge.respond_to?(:persistent_id) }
+          .map { |value| Integer(value) }.uniq.sort
+      end
+      segment_map=VectorPaths.source_segment_output_map(
+        record[:fit],edge_id_groups,fallback_refs:source_segments)
+      if !source_segments.empty? && segment_map.length!=source_segments.length
+        raise 'DXF source segment provenance is incomplete after native build'
+      end
+      handle_map=Hash.new { |hash,key| hash[key]=[] }
+      segment_map.each do |item|
+        handle_map[item[:source_entity_handle].to_s].concat(item[:output_edge_persistent_ids])
+      end
+      source_handles=(source_handles+handle_map.keys).uniq.sort
+      source_handles.each { |handle| handle_map[handle]=output_edge_ids if handle_map[handle].empty? }
+      handle_map.each_value(&:uniq!)
+      source_sha=record[:source_document_sha256].to_s
+      document_handle_map=source_handles.to_h do |handle|
+        key=source_sha.empty? ? handle : "#{source_sha}:#{handle}"
+        [key,handle_map[handle]]
+      end
       dict='LinesToArcs3 VectorImport'
       stroke.set_attribute(dict,'source_path',record[:source_path])
       stroke.set_attribute(dict,'source_handle',record[:source_handle].to_s)
+      stroke.set_attribute(dict,'source_document_sha256',record[:source_document_sha256].to_s) unless record[:source_document_sha256].to_s.empty?
+      stroke.set_attribute(dict,'source_format',record[:source_format].to_s) unless record[:source_format].to_s.empty?
       stroke.set_attribute(dict,'source_entity_handles_json',JSON.generate(source_handles))
       stroke.set_attribute(dict,'source_entity_types_json',JSON.generate(source_types))
       stroke.set_attribute(dict,'source_entity_segment_indices_json',JSON.generate(source_segment_indices))
+      stroke.set_attribute(dict,'source_entity_segments_json',JSON.generate(source_segments))
       stroke.set_attribute(dict,'output_edge_persistent_ids_json',JSON.generate(output_edge_ids))
       stroke.set_attribute(dict,'output_edge_count',created.length)
+      stroke.set_attribute(dict,'source_handle_to_output_edge_persistent_ids_json',JSON.generate(handle_map))
+      stroke.set_attribute(dict,'source_document_handle_to_output_edge_persistent_ids_json',JSON.generate(document_handle_map))
       stroke.set_attribute(dict,'source_handle_mapping_scope','source_stroke')
+      stroke.set_attribute(dict,'source_entity_segment_to_output_edge_persistent_ids_json',JSON.generate(segment_map))
+      scopes=segment_map.map { |item| item[:mapping_scope].to_s }.uniq.sort
+      stroke.set_attribute(dict,'source_entity_segment_mapping_scope',scopes.join('+')) unless scopes.empty?
+      edge_map=Hash.new { |hash,key| hash[key]=[] }
+      segment_map.each do |item|
+        Array(item[:output_edge_persistent_ids]).each do |id|
+          edge_map[Integer(id)] << item
+        end
+      end
       created.each do |edge|
         provenance='LinesToArcs3 Provenance'
         edge.set_attribute(provenance,'schema','lta-r83-vector-provenance-v1')
         edge.set_attribute(provenance,'source_path',record[:source_path])
+        edge.set_attribute(provenance,'source_document_sha256',record[:source_document_sha256].to_s) unless record[:source_document_sha256].to_s.empty?
+        edge.set_attribute(provenance,'source_format',record[:source_format].to_s) unless record[:source_format].to_s.empty?
         edge.set_attribute(provenance,'source_entity_handles_json',JSON.generate(source_handles))
         edge.set_attribute(provenance,'source_entity_types_json',JSON.generate(source_types))
         edge.set_attribute(provenance,'source_entity_segment_indices_json',JSON.generate(source_segment_indices))
-        edge.set_attribute(provenance,'source_mapping_scope','source_stroke')
+        edge_id=edge.persistent_id if edge.respond_to?(:persistent_id)
+        rows=edge_id ? edge_map[Integer(edge_id)] : []
+        edge_refs=rows.map do |item|
+          {source_document_sha256:item[:source_document_sha256],
+           source_entity_handle:item[:source_entity_handle],
+           source_entity_type:item[:source_entity_type],
+           source_entity_segment_index:item[:source_entity_segment_index],
+           source_geometry:item[:source_geometry]}.reject { |_name,value| value.nil? }
+        end
+        edge.set_attribute(provenance,'source_entity_segments_json',JSON.generate(edge_refs))
+        edge.set_attribute(provenance,'source_entity_segment_to_output_edge_persistent_ids_json',JSON.generate(rows))
+        edge_doc_handles=rows.map do |item|
+          key=item[:source_document_sha256].to_s.empty? ? item[:source_entity_handle].to_s : "#{item[:source_document_sha256]}:#{item[:source_entity_handle]}"
+          [key,item[:output_edge_persistent_ids]]
+        end.to_h
+        edge.set_attribute(provenance,'source_document_handle_to_output_edge_persistent_ids_json',JSON.generate(edge_doc_handles))
+        edge.set_attribute(provenance,'source_mapping_scope',rows.empty? ? 'source_stroke' : rows.map { |item| item[:mapping_scope] }.uniq.sort.join('+'))
       end
-      {source_entity_handles:source_handles,output_edge_persistent_ids:output_edge_ids}
+      {source_entity_handles:source_handles,output_edge_persistent_ids:output_edge_ids,
+       source_entity_segment_mapping:segment_map}
     end
 
     def assert_native_result!(edges,fit)

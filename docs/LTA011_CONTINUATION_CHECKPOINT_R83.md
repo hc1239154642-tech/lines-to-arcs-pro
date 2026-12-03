@@ -270,3 +270,12 @@ Classification: RUNNER_NOT_STARTED / NOT_RUN. This is not a code test failure an
 - 实机清单同步增加输出 ID 与来源 hint 的核验步骤；不把最近中点 hint 误称为严格一对一映射。
 - 外部 manifest 补齐二维默认分离例外字段，与嵌入式 BUILD-IDENTITY 的审核门禁记录保持一致。
 - 尚未执行宿主脚本；Runner 分配阻断仍在，不能将脚本修正记为实机 PASS。
+
+
+### R3.9｜DXF 来源追溯链与跨文件句柄隔离（源码已收束，CI/宿主验收待执行）
+- VectorPaths 将 DXF Entity Handle、实体类型、解析线段序号、原始 source_geometry 和源文件 SHA-256 贯穿到拟合子项。
+- LINE 与全直线 LWPOLYLINE 的线段可精确对应单条输出 Edge；Bulge/ARC/CIRCLE 采用明确的 ArcCurve 组件级多对多映射，不伪称一对一。
+- 导入父群组、导入 Edge、R8.3 native graph 和 Group Recovery 均保存来源 segment → SketchUp Edge persistent_id 映射。
+- Group Recovery 同时保存 imported Edge ID 与 recovered output Edge ID；最近中点匹配只作为独立 hint，并记录真实输出 Edge persistent_id。
+- 来源文件 SHA-256 纳入段身份键，避免不同 DXF 文件重复使用相同 Entity Handle 时发生串线；新增 document-scoped handle index。
+- 构建脚本增加 provenance 契约检查；纯 Ruby 与 SketchUp 2026 宿主用例已补充，但 Runner 尚未启动，宿主尚未执行，均保持 NOT RUN。

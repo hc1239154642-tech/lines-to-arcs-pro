@@ -184,3 +184,14 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] `R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb` 的 SHA-256 与 manifest 一致。
 - [ ] 本清单自身 SHA-256 与 manifest 一致。
 - [ ] source_commit、source_tree、RBZ SHA-256 和测试证据清单可相互核对。
+
+
+## 15. R3.9 DXF 来源追溯链
+- [ ] DXF LINE 的 Entity Handle、文件 SHA-256、原始线段参数与单条导入 Edge persistent_id 一致。
+- [ ] LWPOLYLINE 每个直线段分别映射到其输出 Edge；混合 LINE/Bulge 的两个子项分别回读。
+- [ ] ARC/CIRCLE 象限映射到同一 ArcCurve Edge 集合，映射范围明确标记为 analytic component，不得伪称一对一。
+- [ ] 每条导入 Edge 都能反查 source document SHA-256、Entity Handle、source segment index 和输出 Edge persistent_id。
+- [ ] R8.3 native graph 保留 source segment → graph Edge 映射。
+- [ ] Group Recovery 保留 DXF segment → imported Edge persistent_id → recovered output Edge persistent_id 三段映射。
+- [ ] 两个 DXF 文件使用相同 Entity Handle 时，document-scoped handle index 不得串线。
+- [ ] 最近来源 Edge 仅作为 hint；输出 Edge persistent_id 必须与实际 SketchUp Edge persistent_id 一致。

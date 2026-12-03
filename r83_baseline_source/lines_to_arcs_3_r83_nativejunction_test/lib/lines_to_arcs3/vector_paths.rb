@@ -32,6 +32,95 @@ module LinesToArcs3
       Math.hypot(a[0]-b[0],a[1]-b[1])
     end
 
+    # Retain source DXF segment identity and original (pre-normalization)
+    # geometry all the way through fitting. Non-DXF vector formats legitimately
+    # have no entity handle and therefore produce no DXF provenance rows.
+    def source_segment_refs(segments,source_sha256:nil)
+      Array(segments).filter_map do |segment|
+        next unless segment.is_a?(Hash)
+        handle=(segment['source_entity_handle'] || '').to_s
+        type=(segment['source_entity_type'] || '').to_s
+        index=segment['source_entity_segment_index']
+        geometry=segment['source_geometry']
+        document_sha=(segment['source_document_sha256'] || source_sha256).to_s
+        present=!handle.empty? || !type.empty? || !index.nil? || !geometry.nil?
+        next unless present
+        raise ArgumentError,'incomplete DXF source segment identity' if handle.empty? || type.empty? || index.nil?
+        raise ArgumentError,'DXF source segment geometry is missing' unless geometry.is_a?(Hash)
+        number=Integer(index)
+        raise ArgumentError,'negative DXF source segment index' if number.negative?
+        raise ArgumentError,'invalid DXF source document SHA-256' if !document_sha.empty? && !document_sha.match?(/\A[0-9a-f]{64}\z/)
+        ref={source_entity_handle:handle,source_entity_type:type,
+             source_entity_segment_index:number,
+             source_geometry:JSON.parse(JSON.generate(geometry))}
+        ref[:source_document_sha256]=document_sha unless document_sha.empty?
+        ref
+      end
+    end
+
+    # Map each source entity segment to the persistent IDs of the native output
+    # component that represents it. A line child is one-to-one; an ARC/CIRCLE
+    # segment or a coalesced Bulge run maps to its complete ArcCurve Edge set.
+    # Non-analytic fallback is explicitly labelled stroke-level many-to-many.
+    def source_segment_output_map(fit,edge_id_groups,fallback_refs:[])
+      children=fit[:model_type]==:composite ? Array(fit[:segments]) : [fit]
+      groups=Array(edge_id_groups)
+      raise ArgumentError,'source segment output groups do not match fitted children' unless groups.length==children.length
+      entries={}
+      children.each_with_index do |child,index|
+        refs=Array(child[:source_entity_segments])
+        next if refs.empty?
+        ids=Array(groups[index]).map do |value|
+          number=Integer(value)
+          raise ArgumentError,'invalid output Edge persistent_id' unless number.positive?
+          number
+        end.uniq.sort
+        raise ArgumentError,'DXF source segment has no output Edge persistent_id' if ids.empty?
+        refs.each do |ref|
+          handle=(ref[:source_entity_handle] || ref['source_entity_handle']).to_s
+          type=(ref[:source_entity_type] || ref['source_entity_type']).to_s
+          segment_index=Integer(ref[:source_entity_segment_index] || ref['source_entity_segment_index'])
+          geometry=ref[:source_geometry] || ref['source_geometry']
+          raise ArgumentError,'invalid source segment mapping identity' if handle.empty? || type.empty? || segment_index.negative? || !geometry.is_a?(Hash)
+          document_sha=(ref[:source_document_sha256] || ref['source_document_sha256'] || '').to_s
+          key=[document_sha,handle,type,segment_index]
+          scope=child[:model_type]==:line && ids.length==1 ? 'exact_dxf_line_segment' : 'analytic_curve_component'
+          current=entries[key]
+          if current
+            raise ArgumentError,'conflicting source geometry for one DXF segment identity' unless
+              JSON.generate(current[:source_geometry])==JSON.generate(geometry)
+            current[:output_edge_persistent_ids]=(current[:output_edge_persistent_ids]+ids).uniq.sort
+          else
+            entries[key]={source_document_sha256:document_sha.empty? ? nil : document_sha,
+              source_entity_handle:handle,source_entity_type:type,
+              source_entity_segment_index:segment_index,source_geometry:geometry,
+              output_edge_persistent_ids:ids,mapping_scope:scope}.reject { |_name,value| value.nil? }
+          end
+        end
+      end
+      if entries.empty? && !Array(fallback_refs).empty?
+        ids=groups.flatten.map { |value| Integer(value) }.uniq.sort
+        raise ArgumentError,'fallback DXF stroke has no output Edge persistent_ids' if ids.empty?
+        Array(fallback_refs).each do |ref|
+          handle=(ref[:source_entity_handle] || ref['source_entity_handle']).to_s
+          type=(ref[:source_entity_type] || ref['source_entity_type']).to_s
+          segment_index=Integer(ref[:source_entity_segment_index] || ref['source_entity_segment_index'])
+          geometry=ref[:source_geometry] || ref['source_geometry']
+          raise ArgumentError,'invalid fallback source segment identity' if handle.empty? || type.empty? || segment_index.negative? || !geometry.is_a?(Hash)
+          document_sha=(ref[:source_document_sha256] || ref['source_document_sha256'] || '').to_s
+          key=[document_sha,handle,type,segment_index]
+          entries[key]={source_document_sha256:document_sha.empty? ? nil : document_sha,
+            source_entity_handle:handle,source_entity_type:type,
+            source_entity_segment_index:segment_index,source_geometry:geometry,
+            output_edge_persistent_ids:ids,mapping_scope:'source_stroke_fallback'}.reject { |_name,value| value.nil? }
+        end
+      end
+      entries.values.sort_by do |item|
+        [item[:source_document_sha256].to_s,item[:source_entity_handle],item[:source_entity_type],item[:source_entity_segment_index]]
+      end
+    end
+
+
     # Explicit page physical width or a two-point distance; PDF page points are
     # arbitrary model units when no drawing-scale reference has been provided.
     def calibration(payload, mode:, page_width_mm: nil, point_a: nil, point_b: nil,
@@ -203,7 +292,7 @@ module LinesToArcs3
     # Preserve that geometry instead of flattening it and asking HybridEngine
     # to rediscover a circle. Point samples remain available for preview and
     # conservative topology review only; they are not the output geometry.
-    def analytic_circular_fit(stroke, calibration, points)
+    def analytic_circular_fit(stroke, calibration, points, source_sha256:nil)
       segments=stroke['segments']
       return nil unless segments.is_a?(Array) && !segments.empty? &&
                         segments.all? { |segment| segment['type']=='circular_arc' }
@@ -289,10 +378,11 @@ module LinesToArcs3
        max_error:0.0,rms_error:0.0,endpoint_locked:true,
        source_fit_certificate:certificate,algorithm: :dxf_analytic_circle_exact,
        source_point_count:points.length,source_entity_handles:handles,
-       source_entity_types:segments.map { |segment| segment['source_entity_type'].to_s }.uniq}
+       source_entity_types:segments.map { |segment| segment['source_entity_type'].to_s }.uniq,
+       source_entity_segments:source_segment_refs(segments,source_sha256:source_sha256)}
     end
 
-    def analytic_line_fit(segment, calibration)
+    def analytic_line_fit(segment, calibration, source_sha256:nil)
       source_points=Array(segment.fetch('p'))
       raise ArgumentError,'DXF line needs exactly two endpoints' unless source_points.length==2
       a=model_point(source_points[0],calibration)
@@ -307,6 +397,7 @@ module LinesToArcs3
        start_point:a,end_point:b,max_error:0.0,rms_error:0.0,
        endpoint_locked:true,source_point_count:2,
        source_entity_handles:handles,source_entity_types:types,
+       source_entity_segments:source_segment_refs([segment],source_sha256:source_sha256),
        source_fit_certificate:{certified:true,max_bound_mm:margin,
          vertex_max_mm:margin,numeric_margin_mm:margin,
          certificate: :dxf_analytic_line_parameters,
@@ -314,17 +405,19 @@ module LinesToArcs3
        algorithm: :dxf_analytic_line_exact}
     end
 
-    def analytic_composite_fit(stroke, calibration)
+    def analytic_composite_fit(stroke, calibration, source_sha256:nil)
       source=stroke['segments']
-      return nil unless source.is_a?(Array) && source.any? { |segment| segment['type']=='circular_arc' } &&
+      return nil unless source.is_a?(Array) && !source.empty? &&
                         source.all? { |segment| %w[line circular_arc].include?(segment['type']) }
+      return analytic_line_fit(source.first,calibration,source_sha256:source_sha256) if source.length==1 && source.first['type']=='line'
+      return nil if source.length==1
 
       results=[]
       index=0
       while index<source.length
         segment=source[index]
         if segment['type']=='line'
-          results << analytic_line_fit(segment,calibration)
+          results << analytic_line_fit(segment,calibration,source_sha256:source_sha256)
           index+=1
           next
         end
@@ -353,7 +446,7 @@ module LinesToArcs3
         end
         raise ArgumentError,'empty analytic circular run' if run.empty?
         arc=analytic_circular_fit({'segments'=>run,'closed'=>false},
-                                  calibration,Array.new(run.length+1))
+                                  calibration,Array.new(run.length+1),source_sha256:source_sha256)
         raise ArgumentError,'mixed DXF path contains a full-circle segment' if arc[:model_type]==:closed_circle
         results << arc
       end
@@ -377,6 +470,7 @@ module LinesToArcs3
        segments:results,max_error:0.0,rms_error:0.0,endpoint_locked:true,
        source_point_count:results.sum { |result| result[:source_point_count].to_i },
        source_entity_handles:handles,source_entity_types:types,
+       source_entity_segments:results.flat_map { |result| Array(result[:source_entity_segments]) },
        source_fit_certificate:{certified:true,max_bound_mm:margins.max,
          certificate: :dxf_analytic_line_arc_composite,
          source_entity_handles:handles,formal_interval_arithmetic:false},
@@ -392,15 +486,19 @@ module LinesToArcs3
         points,closed,stats=vector_points(stroke,cal)
         total += points.length
         raise ArgumentError, 'PDF exceeds total output point budget' if total>MAX_TOTAL_POINTS
-        analytic_fit=analytic_circular_fit(stroke,cal,points)
-        analytic_fit ||= analytic_composite_fit(stroke,cal)
+        analytic_fit=nil
+        if payload['source_format'].to_s=='dxf'
+          analytic_fit=analytic_circular_fit(stroke,cal,points,source_sha256:payload['pdf_sha256'])
+          analytic_fit ||= analytic_composite_fit(stroke,cal,source_sha256:payload['pdf_sha256'])
+        end
         fit=analytic_fit || engine.fit(points,allow_composite:false)
         # Beziers/ellipses are not assumed to be circles. Native ArcCurve is
         # emitted only from explicit circular DXF semantics or a certified R83 fit.
         if ![:line,:arc,:closed_circle,:composite].include?(fit[:model_type])
           fit={accepted:false,reason:fit[:reason] || :noncircular_bezier}
         end
-        analytic_source=[:dxf_analytic_circle_exact,:dxf_analytic_composite_exact].include?(fit[:algorithm])
+        analytic_source=[:dxf_analytic_line_exact,:dxf_analytic_circle_exact,
+                         :dxf_analytic_composite_exact].include?(fit[:algorithm])
         source_handles=(Array(fit[:source_entity_handles])+[stroke['source_handle']]+
           Array(stroke['segments']).map { |segment| segment['source_entity_handle'] })
           .compact.map(&:to_s).reject(&:empty?).uniq
@@ -412,6 +510,8 @@ module LinesToArcs3
          source_handle:stroke['source_handle'],source_entity_type:stroke['source_entity_type'],
          source_entity_handles:source_handles,source_entity_types:source_types,
          source_entity_segment_indices:source_segment_indices,
+         source_entity_segments:source_segment_refs(stroke['segments'],source_sha256:payload['pdf_sha256']),
+         source_document_sha256:payload['pdf_sha256'],source_format:payload['source_format'],
          subpath:stroke['subpath'],fit:fit,
          vector_flatness_bound_mm:analytic_source ? 0.0 : stats[:max_bound_mm],
          preview_sampling_bound_mm:stats[:max_bound_mm],
