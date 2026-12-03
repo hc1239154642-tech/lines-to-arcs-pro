@@ -66,7 +66,8 @@ module LinesToArcs3
       else
         item=issues.fetch([@topology_issue_cursor-1,issues.length-1].min)
         choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
-        review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{item[:type]} · #{choice}"
+        location=item[:point_mm].is_a?(Array) ? " · #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
+        review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
       end
       Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · N/P 切换问题，T 查看，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
     end
@@ -77,7 +78,7 @@ module LinesToArcs3
       details=issues.first(24).map do |item|
         choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
         point=item[:point_mm] ? "，位置 #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')}" : ''
-        "#{item[:issue_id]} · #{item[:type]} · 笔画 #{item[:stroke_a]+1}/#{item[:stroke_b]+1} · 线段 #{item[:segment_a]}/#{item[:segment_b]}#{point} · #{choice}"
+        "#{item[:issue_id]} · #{Chinese.label(item[:type].to_sym)} · 笔画 #{item[:stroke_a]+1}/#{item[:stroke_b]+1} · 线段 #{item[:segment_a]}/#{item[:segment_b]}#{point} · #{choice}"
       end
       UI.messagebox("#{TopologyReviewSession.summary(@topology_session)}\n#{details.join("\n")}#{issues.length>24 ? "\n其余 #{issues.length-24} 项使用 N/P 逐项查看。" : ''}")
     end
@@ -128,6 +129,13 @@ module LinesToArcs3
       unless @rejection_hotspots.empty?
         view.draw_points(@rejection_hotspots, 11, 4, Sketchup::Color.new(230, 52, 52))
       end
+      issue=Array(@topology_session[:issues])[@topology_issue_cursor-1]
+      if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
+          issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
+        decision=@topology_decisions[issue[:issue_id].to_s]
+        color=decision=='keep_separate' ? Sketchup::Color.new(90,150,190) : Sketchup::Color.new(235,45,45)
+        view.draw_points([point(issue[:point_mm])],14,4,color)
+      end
     end
 
     def getExtents
@@ -135,6 +143,11 @@ module LinesToArcs3
       box = Geom::BoundingBox.new
       @preview_visuals.each { |points| points.each { |p| box.add(p) } }
       @rejection_hotspots.each { |p| box.add(p) }
+      issue=Array(@topology_session[:issues])[@topology_issue_cursor-1]
+      if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
+          issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
+        box.add(point(issue[:point_mm]))
+      end
       box
     end
 

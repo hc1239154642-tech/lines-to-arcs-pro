@@ -171,7 +171,12 @@ module LinesToArcs3
       state=@excluded[@cursor] ? '手动排除' : (@fallback[@cursor] ? '手动保留源折线' : rec[:fit][:accepted] ? Chinese.label(rec[:fit][:model_type]) : '源折线')
       counts=@topology[:counts]
       topostatus=counts.empty? ? '未发现连接问题' : Chinese.counts(counts)
-      issue_label=@junctions.count>0 ? "问题 #{@issue_cursor}/#{@junctions.count}：#{Chinese.label(@junctions.issue_at(@issue_cursor)[:choice])}" : '无待处理连接问题'
+      if @junctions.count>0
+        issue=@junctions.issue_at(@issue_cursor)
+        issue_label="问题 #{@issue_cursor}/#{@junctions.count}：#{Chinese.label(issue[:type])} · #{Chinese.label(issue[:choice])} · #{issue[:issue_id]}"
+      else
+        issue_label='无待处理连接问题'
+      end
       Sketchup.status_text="矢量预览 · #{@records.length} 条 · 第 #{@cursor+1} 条 #{state} · #{topostatus} · #{issue_label} · N/P 切换问题，K 保留，C 请求连接，B 撤销决定，J 对齐，U 撤销对齐，T 检查，L 日志，Enter 确认"
     end
     def draw(view)
@@ -187,6 +192,17 @@ module LinesToArcs3
           Sketchup::Color.new(30,115,215)
         end
         view.draw(GL_LINE_STRIP,pts) if pts.size>=2
+      end
+      if @junctions.count>0
+        current=@junctions.issue_at(@issue_cursor)
+        issue=Array(@topology_session[:issues]).find { |item| item[:issue_id].to_s==current[:issue_id].to_s }
+        if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
+            issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
+          color=current[:choice]==:keep_separate ? Sketchup::Color.new(90,150,190) :
+            current[:choice]==:connect ? Sketchup::Color.new(30,190,100) : Sketchup::Color.new(235,45,45)
+          marker=Geom::Point3d.new(issue[:point_mm][0].mm,issue[:point_mm][1].mm,issue[:point_mm][2].mm)
+          view.draw_points([marker],14,4,color)
+        end
       end
     end
     def onKeyDown(key,repeat,flags,view)
@@ -238,11 +254,15 @@ module LinesToArcs3
         end
       when 84,116 # T: inspect categorized and per-issue decisions
         details=@junctions.all.first(24).map do |i|
-          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}：#{Chinese.label(i[:choice])}"
+          spatial=Array(@topology_session[:issues]).find { |item| item[:issue_id].to_s==i[:issue_id].to_s }
+          point=spatial && spatial[:point_mm].is_a?(Array) ? "，位置 #{spatial[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
+          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}#{point}：#{Chinese.label(i[:choice])}"
         end
+        action_note=@topology_session[:status]==:reviewed_3d ?
+          '三维空间拓扑只允许保持分离，不提供连接操作。' :
+          '请求连接后，提交时会检查是否形成共享的 SketchUp 原生顶点。'
         UI.messagebox("连接审核，共 #{@junctions.count} 个问题：#{Chinese.counts(@topology[:counts])}。\n" \
-                      "#{details.join("\n")}\n" \
-                      "请求连接后，提交时会检查是否形成共享的 SketchUp 原生顶点。")
+                      "#{details.join("\n")}\n#{action_note}")
       when 78,110 # N: next intersection
         @issue_cursor=@issue_cursor>=@junctions.count ? 1 : @issue_cursor+1 if @junctions.count>0
       when 80,112 # P: previous intersection
@@ -250,6 +270,10 @@ module LinesToArcs3
       when 75,107,67,99 # K: explicitly separate / C: request connect
         begin
           choice=(key==75 || key==107) ? :keep_separate : :connect
+          if choice==:connect && @topology_session[:status]==:reviewed_3d
+            UI.messagebox('三维空间拓扑仅支持人工确认保持分离，不允许请求连接。')
+            return false
+          end
           @junctions.choose!(@issue_cursor,choice)
           VectorDiagnostics.junctions!(@junctions.snapshot)
           VectorDiagnostics.mark('junction_decision',issue:@issue_cursor,choice:choice)
