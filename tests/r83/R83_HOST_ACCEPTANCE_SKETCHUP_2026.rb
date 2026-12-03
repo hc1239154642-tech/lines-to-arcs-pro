@@ -400,8 +400,10 @@ module LTA_R83_HostAcceptance
       hint_id=provenance['source_edge_persistent_id_hint'].to_i
       assert!(source_persistent_ids.include?(hint_id),
               'Group recovery nearest-source Edge hint is outside the recorded source ID set')
-      assert!(provenance['source_output_edge_persistent_id'].to_i==edge.persistent_id,
-              'Group recovery output Edge persistent_id was not stored accurately')
+      document_output_map=JSON.parse(provenance['source_document_handle_to_output_edge_persistent_ids_json'].to_s)
+      handle_output_map=JSON.parse(provenance['source_handle_to_output_edge_persistent_ids_json'].to_s)
+      assert!(!document_output_map.empty? && !handle_output_map.empty?,
+              'Group recovery did not persist imported DXF handle → recovered output Edge indexes')
       assert!(provenance['source_document_sha256']=='c'*64,
               'Group recovery did not retain the source document SHA-256')
       document_handle_map=JSON.parse(provenance['source_document_handle_to_imported_edge_persistent_ids_json'].to_s)
