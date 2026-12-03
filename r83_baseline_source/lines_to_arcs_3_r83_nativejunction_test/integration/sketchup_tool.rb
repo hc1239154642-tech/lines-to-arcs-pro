@@ -89,6 +89,8 @@ module LinesToArcs3
       id=item[:issue_id].to_s
       @topology_decision_history << @topology_decisions.dup
       @topology_decisions[id]='keep_separate'
+      @topology_session=TopologyReviewSession.keep_separate(
+        @topology_session,[id],actor:'SketchUp user')
       VectorDiagnostics.mark('topology_issue_decision',issue_id:id,decision:'keep_separate') if defined?(VectorDiagnostics)
       true
     end

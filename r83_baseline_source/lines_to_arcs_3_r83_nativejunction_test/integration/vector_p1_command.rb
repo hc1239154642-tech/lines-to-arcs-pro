@@ -341,6 +341,10 @@ module LinesToArcs3
       @topology=topology_selected
       @data['manual_topology_edits']=@review.edits_for_export
       requests=@junctions.connect_requests
+      keep_separate_ids=included.select { |item| item[:choice]==:keep_separate }
+        .map { |item| item[:issue_id].to_s }
+      @topology_session=TopologyReviewSession.keep_separate(
+        @topology_session,keep_separate_ids,actor:'SketchUp user')
       @data['topology_review']={
         segment_count:topology_selected[:segment_count],
         counts:topology_selected[:counts],

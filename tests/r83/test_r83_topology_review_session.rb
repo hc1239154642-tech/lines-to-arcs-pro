@@ -136,6 +136,23 @@ class R83TopologyReviewSessionTest < Minitest::Test
     end
   end
 
+  def test_single_reviewed_prepare_allows_other_contact_only_when_kept_separate
+    records=[
+      {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    first,second=session[:issues].map { |item| item[:issue_id] }
+    decided=TopologyReviewSession.keep_separate(session,[second],actor:'operator')
+    approved=TopologyReviewSession.approve(decided,[first],actor:'operator')
+    plan=R83NativeTopology.prepare_reviewed(records,approved,first)
+    assert_equal [0,1],plan[:connected_source_indices]
+  end
+
   def test_reviewed_batch_prepare_requires_each_issue_approved
     records=[
       {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},

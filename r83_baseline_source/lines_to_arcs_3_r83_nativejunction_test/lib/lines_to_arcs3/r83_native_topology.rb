@@ -159,8 +159,12 @@ module LinesToArcs3
         item[:issue_id].to_s==issue_id.to_s
       end
       connected=[issue[:stroke_a],issue[:stroke_b]]
+      decisions=Array(session[:decisions]).to_h do |decision|
+        [decision[:issue_id].to_s,decision[:decision].to_s]
+      end
       unresolved=related.select do |item|
-        connected.include?(item[:stroke_a]) || connected.include?(item[:stroke_b])
+        touches=connected.include?(item[:stroke_a]) || connected.include?(item[:stroke_b])
+        touches && decisions[item[:issue_id].to_s]!='keep_separate'
       end
       assert!(unresolved.empty?,
         "single-junction prepare refuses other contacts on connected strokes: #{unresolved.map { |item| item[:issue_id] }.join(',')}")
@@ -174,8 +178,11 @@ module LinesToArcs3
       assert!(ids.length.between?(2,MAX_BATCH_JUNCTIONS),
               'reviewed batch requires 2..64 unique approved issue IDs')
       issues=ids.map { |id| TopologyReviewSession.approved_issue!(session,id) }
+      decisions=Array(session[:decisions]).to_h do |decision|
+        [decision[:issue_id].to_s,decision[:decision].to_s]
+      end
       all_issues=Array(session[:issues]).map do |item|
-        item.merge(id:item[:issue_id].to_s)
+        item.merge(id:item[:issue_id].to_s,decision:decisions[item[:issue_id].to_s])
       end
       prepare_batch(records,issues,other_issues:all_issues)
     end
@@ -263,6 +270,7 @@ module LinesToArcs3
       approved_ids=ids.to_h { |id| [id,true] }
       Array(other_issues).each do |issue|
         next if approved_ids[issue[:id].to_s]
+        next if issue[:decision].to_s=='keep_separate'
         pair=[issue[:stroke_a],issue[:stroke_b]].map { |value| Integer(value) rescue nil }
         next unless pair.all? { |index| index && connected_lookup[index] }
         assert!(false,"batch graph contains an unapproved or KEEP SEPARATE contact #{issue[:id]}")

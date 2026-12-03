@@ -116,6 +116,22 @@ module LinesToArcs3
         session.merge(decisions:decisions)
       end
 
+      def keep_separate(session, issue_ids, actor: 'user')
+        unless session[:complete] && [:reviewed,:reviewed_3d].include?(session[:status])
+          raise ArgumentError,'topology session is not completely reviewed'
+        end
+        ids=Array(issue_ids).map(&:to_s).uniq
+        known=Array(session[:issues]).map { |issue| issue[:issue_id] }
+        unknown=ids-known
+        raise ArgumentError,"unknown topology issue IDs: #{unknown.join(',')}" unless unknown.empty?
+        decisions=Array(session[:decisions]).reject { |item| ids.include?(item[:issue_id]) }
+        ids.each do |id|
+          decisions << {issue_id:id,decision:'keep_separate',
+            actor:actor.to_s,geometry_changed:false}
+        end
+        session.merge(decisions:decisions)
+      end
+
       def approved_issue!(session, issue_id)
         id=issue_id.to_s
         raise ArgumentError,'native approval is not available for 3D spatial review' unless session[:status]==:reviewed
