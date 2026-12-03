@@ -286,7 +286,7 @@ flowchart TD
 - 现有 P1 入口会建立独立导入群组；R1 已新增独立的「恢复已导入群组曲线」入口，能对选定 Group/Component 内可识别的 Edge 链进行预览和事务式曲线替换，并保护共享组件定义。该入口尚未与 JunctionDecisions/R83NativeTopology 的连接图决策完全统一；多 junction batch graph 仍主要服务于矢量导入流程。
 - R1 已新增实际 DXF 文件与 Ruby analytic path / batch graph 回归；GitHub Actions 触发后仍出现 `runner_id=0`、`steps=[]`，标记 RUNNER_NOT_STARTED / NOT_RUN；本地独立逻辑夹具 PASS 不替代完整项目测试。
 - Windows SketchUp 2026 实机尚未验证。
-- R1 下一动作：复合 LINE+ARC analytic path、第三方导入 Group Collector/Recovery Session、source handle→persistent_id provenance、拓扑全局差分与故障注入。
+- R1 下一动作：将 Group Recovery 与 JunctionDecisions/R83NativeTopology 连接图决策统一；补混合 LINE+ARC analytic path、source handle→persistent_id provenance、拓扑全局差分与故障注入。
 - 禁止在源码身份未核对前复制整个旧插件、禁止在拓扑不明确时自动焊接、禁止用拟合误差代替单位/坐标正确性、禁止用脚本存在冒充实测。
 
 ## 10. 大白话总结
@@ -302,12 +302,13 @@ flowchart TD
 3. 预览采样误差与原生圆弧源几何误差分开；强制回退为采样 Edge 时重新计入 0.10 mm 总误差预算。
 4. `R83NativeTopology.prepare_batch/write_batch!` 与导入事务接通，支持多个已审核 junction 形成一个 graph/group，并逐 junction / Edge 回读。
 5. 新增 Python 实际 DXF 文件测试、Ruby analytic vector path 测试和多 junction graph 回归；R83 workflow 已接入这些测试步骤。
+6. 新增「恢复已导入群组曲线」入口，复用 Collector/PreviewTool/批量事务；保护 Group 容器、实例变换和 nested shared ComponentDefinition。
 
 ### 当前受控边界
 - analytic 直通只覆盖整条 stroke 全部为同一圆心/半径圆弧的情形；混合 LINE+ARC、一般椭圆/Bezier 仍走旧有有证书路径。
 - batch graph 上限 64 junction / 64 strokes / 10,000 output edges；每条输入 stroke 最多 300 段。
 - 同一 stroke pair 的多接触、重合 junction、batch 内未批准/KEEP SEPARATE 接触、非平面或非线性连接均拒绝。
-- 已导入第三方 Group 恢复仍未接入。
+- 已新增第三方导入 Group/Component 的曲线恢复入口；尚未与矢量导入的多 junction 审核/连接图共享完整决策会话，且宿主验收未执行。
 - 以上代码未获 SketchUp 2026 HOST_VERIFIED。
 
 ### 当前验收状态
