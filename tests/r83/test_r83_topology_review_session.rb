@@ -278,6 +278,16 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_equal :self_intersection,result[:issues].first[:type]
   end
 
+  def test_planar_long_near_parallel_segments_do_not_fake_collinear_overlap
+    records=[
+      {points:[[0.0,0.0,0.0],[1_000_000_000_000.0,0.0,0.0]]},
+      {points:[[0.0,0.0,0.0],[1_000_000_000_000.0,0.5,0.0]]}
+    ]
+    result=TopologyReview.analyze(records)
+    refute result[:issues].any? { |issue| issue[:type]==:collinear_overlap }
+    assert_equal :aligned_endpoints_not_welded,result[:issues].first[:type]
+  end
+
   def test_planar_long_near_parallel_segments_still_detect_interior_crossing
     records=[
       {points:[[0.0,0.0,0.0],[1_000_000_000.0,0.0,0.0]]},

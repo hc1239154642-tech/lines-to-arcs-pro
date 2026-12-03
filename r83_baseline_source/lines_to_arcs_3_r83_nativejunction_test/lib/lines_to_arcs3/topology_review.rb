@@ -105,6 +105,10 @@ module LinesToArcs3
         return nil if rr <= EPS*EPS
         t1=(qp[0]*r[0]+qp[1]*r[1])/rr
         qb=sub(b[:b],p)
+        # A nearly parallel segment can start on the reference line but
+        # drift away over a very long span. Check both endpoints before
+        # treating the pair as collinear overlap.
+        return nil unless cross(qb,r).abs <= EPS*r_length
         t2=(qb[0]*r[0]+qb[1]*r[1])/rr
         overlap=[1.0,[t1,t2].max].min-[0.0,[t1,t2].min].max
         return :collinear_overlap if overlap*r_length > EPS
