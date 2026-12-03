@@ -187,3 +187,13 @@ R1 新增用户入口「恢复已导入群组曲线」，允许用户选中一�
 - 新增 Host Acceptance：单 junction handle 映射、多 junction graph handle 映射、混合 Composite 输出 Edge ID、Group Recovery 上游 handle 继承。
 - 该链路目前 SOURCE_PRESENT / WIRED；真实 SketchUp 2026 运行尚未执行，仍 NOT_HOST_VERIFIED。
 
+
+
+## 14. R1 DXF Handle / persistent_id 双向追溯实现补充
+
+- 普通矢量 stroke：Group 写入 source handles/types/segment indices 与输出 Edge persistent_id 集；每个输出 Edge 写入同一 source-stroke 级 handle 元数据。
+- 单 junction / batch graph：拓扑计划带入 source_provenance；每个重建 Edge 写入来源 stroke index、source handles/types；native 输出 Group 写入 handle → output Edge persistent_id 映射。
+- Group Recovery：输出 Edge 保留上游 DXF handle 字段，同时写入原 SketchUp source Edge persistent_id 集、Group/Component path IDs、transform；上游 schema 保存到 `upstream_schema`。
+- 明确映射边界：这是 source-stroke 级一对多关联，不声称 DXF 子段与 SU 输出 Edge 一一对应；nearest-midpoint 仅作为边级来源提示。
+- 新增 Host Acceptance：单 junction 和 batch graph handle 映射、mixed composite stroke output Edge ID、Group Recovery 上游 DXF handle 继承。
+- 源码已接通；上述 SketchUp Host Acceptance 未执行，仍 NOT_HOST_VERIFIED。

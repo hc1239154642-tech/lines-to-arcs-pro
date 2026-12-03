@@ -6,7 +6,7 @@
 - Integration starting commit: `c239c360ffd9ea86f8c19d5c6f9d6f39140ddc83`
 - Working branch: `feature/lta011-dxf-recovery-r83`
 - Current branch HEAD at prior checkpoint creation: `310b259539300a7a8370da109d8457177ae92b65`
-- Current source checkpoint: `9aea79a22fc9f348972652798fceb253d4388fbf`
+- Current source checkpoint: `7b692d5a74c89907cbb9edd6c31b3cac6fe05a7b`
 - Draft PR: #8, base `fix/r83-baseline-source-recovery`
 
 ## Implemented in R1
@@ -52,6 +52,7 @@
 - `R83NativeTopology.prepare` / `prepare_batch` now carry source provenance. Both single and batch native graph writers annotate every generated Edge with source stroke/handle metadata and persist source-handle → output Edge persistent_id maps on the native output Group.
 - Group Recovery now preserves the upstream vector provenance schema and DXF entity handle fields while appending source Edge persistent_id set, selected Group/Component path IDs and transform matrix. Upstream schema is retained separately.
 - Host acceptance now covers source-handle mapping for single junctions, multi-junction graph output, mixed analytic import output IDs, and upstream handle survival through Group Recovery.
+- The provenance contract is deliberately source-stroke scoped: it records all source entity handles against the generated output Edge persistent_id set, but does not claim one-to-one source DXF segment ↔ output Edge mapping. Group Recovery's nearest-midpoint mapping remains a hint, not an exact segment identity.
 - Preview tracks the original container identity; successful commit reselects the original Group/Component instead of trying to select nested Edges from model root.
 - Mutation guard now checks full active_path + nested Group/Component path, protecting shared/live/procedural ComponentDefinitions even when the immediate Entities parent is a nested Group.
 - Added SketchUp 2026 host acceptance cases for Group-contained 64-Edge arc recovery, ArcCurve readback, Group transform/attribute preservation and nested shared ComponentDefinition refusal.

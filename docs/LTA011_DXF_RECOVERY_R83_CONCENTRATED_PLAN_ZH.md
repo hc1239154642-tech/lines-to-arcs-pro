@@ -356,3 +356,13 @@ flowchart TD
 - 映射精度声明：当前是 source-stroke 级来源关联，不宣称每个 DXF 子段与每个 SketchUp 输出 Edge 一一对应；nearest-midpoint 只用于恢复提示。
 - 新增 SketchUp 2026 Host Acceptance：单 junction、多 junction graph、混合 LINE+ARC composite、DXF handle 到输出 Edge persistent_id、Group Recovery 上游来源继承。
 - 源码与宿主用例已提交；完整测试和实机运行仍 NOT_RUN。
+
+
+## 16. R1 来源追溯映射边界
+
+来源追溯采用两级：
+1. **Vector Import / Native Junction：** DXF entity handle → source stroke → output SketchUp Edge persistent_id 集，按 source-stroke 级关联保存。
+2. **Group Recovery：** imported SketchUp source Edge persistent_id 集 → recovered output Edge persistent_id；同时继承上游 DXF handle 元数据、Group/Component 路径和实例变换。
+
+不得将 nearest-midpoint 提示或 source-stroke 级关联宣称为严格的 DXF segment 与 ArcCurve Edge 一一映射。真正的逐段映射需要 Builder 返回 segment-to-output inventory，再单独验收。
+
