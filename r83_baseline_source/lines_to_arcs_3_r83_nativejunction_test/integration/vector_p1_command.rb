@@ -332,7 +332,8 @@ module LinesToArcs3
         counts:topology_selected[:counts],
         separate_groups_not_welded:true,
         native_requested_junctions:requests.length,
-        selected_native_connection_limited_to_one_approved_linear_pair:true,
+        selected_native_connection_limited_to_one_approved_linear_pair:false,
+        native_connection_plan_mode:requests.length>1 ? 'batch_graph' : (requests.empty? ? 'none' : 'single_junction'),
         manual_recertified: @review.edits.all? { |edit| edit[:physical_connection_certified] == false },
         human_acknowledgement_required:topology_selected[:requires_explicit_review]
       }
@@ -347,12 +348,8 @@ module LinesToArcs3
       end
       @draw=selected.map { |_,index|old_draw[index] }
       if requests.any?
-        raise 'R8.3 TEST currently supports exactly ONE approved native junction per import' unless requests.length==1
-        request=requests.first
         selected_original_indices=selected.map(&:last)
         indices=selected_original_indices.each_with_index.to_h
-        assert_pair=[indices[request[:stroke_a]],indices[request[:stroke_b]]]
-        raise 'R8.3 connect selection references excluded stroke' if assert_pair.any?(&:nil?)
         selected_issues=@junctions.all.filter_map do |item|
           next if indices[item[:stroke_a]].nil? || indices[item[:stroke_b]].nil?
           item.merge(stroke_a:indices[item[:stroke_a]],
