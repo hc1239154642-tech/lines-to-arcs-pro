@@ -62,11 +62,20 @@ module LinesToArcs3
           {points:record[:points],closed:record[:closed]}
         end
         analysis=TopologyReview.analyze(analysis_records)
+        stroke_ids=normalized.map do |record|
+          Digest::SHA256.hexdigest(JSON.generate(record))
+        end
         issues=analysis.fetch(:issues).map do |issue|
-          stable={type:issue[:type].to_s,stroke_a:issue[:stroke_a],
-            stroke_b:issue[:stroke_b],segment_a:issue[:segment_a],
-            segment_b:issue[:segment_b],distance_mm:issue[:distance_mm]}
-          id=Digest::SHA256.hexdigest(JSON.generate([digest,stable]))[0,20]
+          a=issue.fetch(:stroke_a);b=issue.fetch(:stroke_b)
+          stable={type:issue[:type].to_s,stroke_a:a,stroke_b:b,
+            segment_a:issue[:segment_a],segment_b:issue[:segment_b],
+            endpoint_a:issue[:endpoint_a],endpoint_b:issue[:endpoint_b],
+            distance_mm:issue[:distance_mm]}
+          pair=[
+            [stroke_ids.fetch(a),issue[:segment_a],issue[:endpoint_a]],
+            [stroke_ids.fetch(b),issue[:segment_b],issue[:endpoint_b]]
+          ]
+          id=Digest::SHA256.hexdigest(JSON.generate([stable[:type],pair,stable[:distance_mm]]))[0,20]
           stable.merge(issue_id:id)
         end
         base.merge(status: :reviewed,issues:issues,counts:analysis[:counts],

@@ -198,6 +198,8 @@ module LinesToArcs3
               next unless d<=gap_mm
               type=d<=EPS ? :aligned_endpoints_not_welded : :endpoint_gap
               issue!(issues,type,e[:stroke],ends[j][:stroke],distance_mm:d)
+              issues.last[:endpoint_a]=e[:side].to_s
+              issues.last[:endpoint_b]=ends[j][:side].to_s
             end
           end
         end

@@ -155,10 +155,29 @@ module LinesToArcs3
     def prepare_reviewed(records,session,issue_id,actor: nil)
       TopologyReviewSession.verify!(session,records)
       issue=TopologyReviewSession.approved_issue!(session,issue_id)
-      others=Array(session[:issues]).reject do |item|
+      related=Array(session[:issues]).reject do |item|
         item[:issue_id].to_s==issue_id.to_s
-      end.map { |item| item.merge(id:item[:issue_id].to_s) }
+      end
+      connected=[issue[:stroke_a],issue[:stroke_b]]
+      unresolved=related.select do |item|
+        connected.include?(item[:stroke_a]) || connected.include?(item[:stroke_b])
+      end
+      assert!(unresolved.empty?,
+        "single-junction prepare refuses other contacts on connected strokes: #{unresolved.map { |item| item[:issue_id] }.join(',')}")
+      others=related.map { |item| item.merge(id:item[:issue_id].to_s) }
       prepare(records,issue,other_issues:others)
+    end
+
+    def prepare_batch_reviewed(records,session,issue_ids,actor: nil)
+      TopologyReviewSession.verify!(session,records)
+      ids=Array(issue_ids).map(&:to_s).uniq
+      assert!(ids.length.between?(2,MAX_BATCH_JUNCTIONS),
+              'reviewed batch requires 2..64 unique approved issue IDs')
+      issues=ids.map { |id| TopologyReviewSession.approved_issue!(session,id) }
+      all_issues=Array(session[:issues]).map do |item|
+        item.merge(id:item[:issue_id].to_s)
+      end
+      prepare_batch(records,issues,other_issues:all_issues)
     end
 
     def mm_coords(p)

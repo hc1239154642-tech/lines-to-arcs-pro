@@ -141,14 +141,20 @@ module LinesToArcs3
       @review=TopologyReviewSession.new(@records)
       @records=@review.records
       @topology=@review.issues
-      @junctions=JunctionDecisions.new(@topology)
+      @topology_session_records=@records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
+      raise "topology review session blocked: #{@topology_session[:detail]}" unless @topology_session[:status]==:reviewed
+      @junctions=JunctionDecisions.new(@topology,stable_issues:@topology_session[:issues])
       @issue_cursor=1
       VectorDiagnostics.topology!(@topology)
       VectorDiagnostics.junctions!(@junctions.snapshot)
     end
     def reset_junction_review_after_geometry_change!
       prior=@junctions.all.any? { |issue| issue[:choice]!=:undecided }
-      @junctions.reset!(@topology)
+      @topology_session_records=@records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
+      raise "topology review refresh blocked: #{@topology_session[:detail]}" unless @topology_session[:status]==:reviewed
+      @junctions.reset!(@topology,stable_issues:@topology_session[:issues])
       @issue_cursor=1
       VectorDiagnostics.junctions!(@junctions.snapshot)
       if prior
@@ -232,7 +238,7 @@ module LinesToArcs3
         end
       when 84,116 # T: inspect categorized and per-issue decisions
         details=@junctions.all.first(24).map do |i|
-          "#{i[:id]} #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}：#{Chinese.label(i[:choice])}"
+          "#{i[:id]} [#{i[:issue_id] || '无稳定 ID'}] #{Chinese.label(i[:type])}，笔画 #{i[:stroke_a]+1}/#{i[:stroke_b]+1}，线段 #{i[:segment_a]}/#{i[:segment_b]}：#{Chinese.label(i[:choice])}"
         end
         UI.messagebox("连接审核，共 #{@junctions.count} 个问题：#{Chinese.counts(@topology[:counts])}。\n" \
                       "#{details.join("\n")}\n" \
@@ -291,6 +297,7 @@ module LinesToArcs3
         "按筛选条件跳过 #{@data['excluded_by_filter_count'] || 0} 条源路径。 " \
         "已忽略的 DXF 非曲线对象： #{@data['ignored_non_curve_entities'] || {}}. " \
         "连接检查：#{Chinese.counts(@topology[:counts])}。 " \
+        "#{TopologyReviewSession.summary(@topology_session)}\n" \
         "已人工审核 #{@data['junction_reviewed_count'] || 0} 个问题。 " \
         "已审核连接点按同一平面直线拓扑构建；多个连接点须通过全局图检查，歧义点保持分离。\n" \
         "手动对齐 #{@review.edits.size} 处，提交时会重新核算误差预算。\n" \
@@ -357,6 +364,11 @@ module LinesToArcs3
         end
       end
       @draw=selected.map { |_,index|old_draw[index] }
+      # Rebase the shared session onto the exact retained stroke list. Stable
+      # issue IDs are source-derived, so decisions survive exclusion of unrelated paths.
+      @topology_session_records=@records
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source: :vector_import)
+      raise "selected topology review blocked: #{@topology_session[:detail]}" unless @topology_session[:status]==:reviewed
       if requests.any?
         selected_original_indices=selected.map(&:last)
         indices=selected_original_indices.each_with_index.to_h
@@ -368,16 +380,20 @@ module LinesToArcs3
         selected_requests=requests.map do |item|
           pair=[indices[item[:stroke_a]],indices[item[:stroke_b]]]
           raise 'R8.3 connect selection references excluded stroke' if pair.any?(&:nil?)
-          item.merge(stroke_a:pair[0],stroke_b:pair[1])
+          item.merge(stroke_a:pair[0],stroke_b:pair[1],
+                     id:item.fetch(:issue_id).to_s)
         end
+        approved_ids=selected_requests.map { |item| item.fetch(:issue_id).to_s }
+        @topology_session=TopologyReviewSession.approve(
+          @topology_session,approved_ids,actor:'SketchUp user')
         if selected_requests.length==1
-          @data['native_weld_plan']=R83NativeTopology.prepare(
-            @records,selected_requests.first,other_issues:selected_issues)
-          @data['native_requested_junction_id']=selected_requests.first[:id]
+          @data['native_weld_plan']=R83NativeTopology.prepare_reviewed(
+            @records,@topology_session,approved_ids.first)
+          @data['native_requested_junction_id']=approved_ids.first
         else
-          @data['native_weld_plan']=R83NativeTopology.prepare_batch(
-            @records,selected_requests,other_issues:selected_issues)
-          @data['native_requested_junction_ids_json']=JSON.generate(selected_requests.map { |item| item[:id] })
+          @data['native_weld_plan']=R83NativeTopology.prepare_batch_reviewed(
+            @records,@topology_session,approved_ids)
+          @data['native_requested_junction_ids_json']=JSON.generate(approved_ids)
         end
       else
         @data.delete('native_weld_plan')

@@ -2,6 +2,7 @@
 require 'minitest/autorun'
 require 'lines_to_arcs3/topology_review_session'
 require 'lines_to_arcs3/r83_native_topology'
+require 'lines_to_arcs3/junction_decisions'
 
 class R83TopologyReviewSessionTest < Minitest::Test
   include LinesToArcs3
@@ -83,6 +84,80 @@ class R83TopologyReviewSessionTest < Minitest::Test
     assert_raises(ArgumentError) do
       R83NativeTopology.prepare_reviewed(native_crossing_records,approved,'not-an-issue')
     end
+  end
+
+  def test_stable_issue_id_survives_excluding_unrelated_strokes
+    extra={points:[[100.0,100.0,0.0],[110.0,100.0,0.0]],
+           source_path:99,source_entity_handles:['UNRELATED']}
+    records=[extra]+crossing_records
+    full=TopologyReviewSession.capture(records,source: :vector_import)
+    subset=TopologyReviewSession.capture(records.drop(1),source: :vector_import)
+    assert_equal full[:issues].first[:issue_id],subset[:issues].first[:issue_id]
+  end
+
+  def test_endpoint_issue_records_both_endpoint_sides
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]],source_path:1},
+      {points:[[10.0,0.0,0.0],[20.0,0.0,0.0]],source_path:2}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    issue=session[:issues].find { |item| item[:type]=='aligned_endpoints_not_welded' }
+    assert issue
+    assert_equal 'end',issue[:endpoint_a]
+    assert_equal 'start',issue[:endpoint_b]
+    assert issue[:issue_id]
+  end
+
+  def test_junction_decisions_carries_shared_stable_issue_id
+    records=crossing_records
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    analysis=TopologyReview.analyze(records)
+    decisions=JunctionDecisions.new(analysis,stable_issues:session[:issues])
+    decision=decisions.choose!(1,:keep_separate)
+    assert_equal session[:issues].first[:issue_id],decision[:issue_id]
+    assert_equal session[:issues].first[:issue_id],decisions.snapshot[:issues].first[:issue_id]
+  end
+
+  def test_single_reviewed_prepare_refuses_other_contacts_on_connected_strokes
+    records=[
+      {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    assert_equal 2,session[:issues].length
+    id=session[:issues].first[:issue_id]
+    approved=TopologyReviewSession.approve(session,[id])
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_reviewed(records,approved,id)
+    end
+  end
+
+  def test_reviewed_batch_prepare_requires_each_issue_approved
+    records=[
+      {points:[[0.0,0.0,0.0],[20.0,0.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0,
+       source_entity_handles:['BATCH-A']},
+      {points:[[5.0,-5.0,0.0],[5.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0,
+       source_entity_handles:['BATCH-B']},
+      {points:[[15.0,-5.0,0.0],[15.0,5.0,0.0]],fit:{accepted:true,model_type: :line},
+       vector_flatness_bound_mm:0.0,manual_topology_displacement_mm:0.0,
+       source_entity_handles:['BATCH-C']}
+    ]
+    session=TopologyReviewSession.capture(records,source: :vector_import)
+    ids=session[:issues].map { |item| item[:issue_id] }
+    assert_equal 2,ids.length
+    assert_raises(ArgumentError) do
+      R83NativeTopology.prepare_batch_reviewed(records,session,ids)
+    end
+    approved=TopologyReviewSession.approve(session,ids,actor:'operator')
+    plan=R83NativeTopology.prepare_batch_reviewed(records,approved,ids)
+    assert_equal 2,plan[:junctions].length
+    assert_equal [0,1,2],plan[:connected_source_indices]
   end
 
   def test_source_identity_metadata_change_invalidates_review
