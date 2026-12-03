@@ -38,6 +38,16 @@ class R83TopologyReview3DTest < Minitest::Test
     assert_empty result[:issues]
   end
 
+  def test_3d_collinear_overlap_is_not_misclassified_as_a_t_junction
+    records=[
+      {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]},
+      {points:[[5.0,0.0,0.0],[15.0,0.0,0.0]]}
+    ]
+    result=TopologyReview3D.analyze(records)
+    assert_equal 1,result[:issues].length
+    assert_equal :spatial_collinear_overlap,result[:issues].first[:type]
+  end
+
   def test_spatial_t_junction_is_distinguished
     records=[
       {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]]},
