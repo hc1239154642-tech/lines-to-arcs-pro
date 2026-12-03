@@ -110,6 +110,48 @@ module LTA_R83_HostAcceptance
      stale_snapshot_rejected:true,native_degree:plan[:expected_degree]}
   end
 
+  def test_shared_topology_review_session_3d_on_host
+    records=[
+      record([[0.0,0.0,0.0],[10.0,10.0,10.0]]),
+      record([[0.0,10.0,10.0],[10.0,0.0,0.0]])
+    ]
+    session=LinesToArcs3::TopologyReviewSession.capture(records,source: :host_acceptance_3d)
+    assert!(session[:status]==:reviewed_3d && session[:complete],
+            "3D shared topology review did not complete: #{session.inspect}")
+    assert!(session[:issues].length==1 && session[:issues].first[:type]=='spatial_crossing',
+            "3D shared review did not classify the spatial crossing: #{session[:issues].inspect}")
+    assert!(session[:native_connection_supported]==false && session[:group_geometry_welded]==false,
+            '3D review incorrectly exposed native weld support')
+    issue_id=session[:issues].first[:issue_id]
+    begin
+      LinesToArcs3::TopologyReviewSession.approve(session,[issue_id],actor:'host_acceptance')
+      raise '3D spatial issue unexpectedly received native approval'
+    rescue ArgumentError
+      # Expected: 3D spatial review is classification-only in this release.
+    end
+    decisions=LinesToArcs3::JunctionDecisions.new(
+      LinesToArcs3::TopologyReviewSession.analysis(records),stable_issues:session[:issues])
+    begin
+      decisions.choose!(1,:connect)
+      raise '3D spatial issue unexpectedly accepted CONNECT'
+    rescue ArgumentError
+      # Expected: 3D spatial contacts can only be kept separate.
+    end
+    decisions.choose!(1,:keep_separate)
+    assert!(decisions.snapshot[:issues].first[:choice]=='keep_separate',
+            '3D keep-separate decision was not recorded')
+    mutable=LinesToArcs3::TopologyReviewSession.new(records)
+    assert!(mutable.issues[:status]==:reviewed_3d,'legacy mutable session lost 3D issue analysis')
+    begin
+      mutable.snap!(from_stroke:0,from_side:'start',to_stroke:1,to_side:'start')
+      raise '3D endpoint snap unexpectedly entered planar snap path'
+    rescue ArgumentError => error
+      raise unless error.message.include?('3D spatial review is classification-only')
+    end
+    {shared_3d_review:true,issue_id:issue_id,connect_disabled:true,
+     keep_separate_recorded:true,manual_planar_snap_rejected:true}
+  end
+
   # Two independently approved crossings on one source stroke are
   # constructed in one native graph and retain source-handle -> Edge IDs.
   def test_native_multi_junction_batch(model)
@@ -242,6 +284,13 @@ module LTA_R83_HostAcceptance
     record=chain.merge(fit:fit,source_vertices:vertices,
       source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) },
       path:(model.active_path || [])+Array(chain[:path]))
+    review_session=LinesToArcs3::TopologyReviewSession.capture([record],source: :host_group_recovery)
+    assert!(review_session[:complete] && review_session[:status]==:reviewed,
+            'Group recovery topology session did not complete')
+    record[:topology_review_session_json]=JSON.generate(
+      LinesToArcs3::TopologyReviewSession.report(review_session))
+    record[:topology_review_decisions_json]=JSON.generate(
+      schema:'lta-r3-topology-human-decisions-v1',decisions:[])
     snapshot=LinesToArcs3::GeometryIntegrity.snapshot_context(group.entities,chain[:source_edges])
     output=LinesToArcs3::SketchUpBuilder.replace_batch_transactionally(
       model,[record],expected_integrity:{group.entities=>snapshot})
@@ -268,6 +317,12 @@ module LTA_R83_HostAcceptance
               'Group recovery lost upstream DXF entity handles')
       assert!(provenance['source_mapping_method']=='nearest_source_edge_midpoint_hint',
               'source-to-output mapping was not labelled as a hint')
+      review=output_edge.attribute_dictionary('LinesToArcs3 TopologyReview',false)
+      assert!(review && review['schema']=='lta-r3-topology-review-v1',
+              'Group recovery output did not persist the shared topology review schema')
+      assert!(review['session_json']==record[:topology_review_session_json] &&
+              review['decisions_json']==record[:topology_review_decisions_json],
+              'Group recovery output topology review metadata readback mismatch')
     end
     assert!(LinesToArcs3::Commands.respond_to?(:preview_imported_groups),
             'selected Group recovery command is not registered in Commands')
@@ -364,6 +419,7 @@ module LTA_R83_HostAcceptance
     before_count = entities.length
     results = {}
     results[:shared_topology_review_session] = test_shared_topology_review_session_on_host
+    results[:shared_topology_review_session_3d] = test_shared_topology_review_session_3d_on_host
     results[:native_multi_junction_batch] = test_native_multi_junction_batch(model)
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
@@ -455,7 +511,7 @@ module LTA_R83_HostAcceptance
       note: 'Temporary operation aborted after readback; this script does not certify save/reopen or user-driven Undo/Redo.'
     }
     puts("R83_HOST_ACCEPTANCE_RESULT=#{JSON.generate(report)}")
-    UI.messagebox("R83 实机检查通过：统一拓扑审核会话、显式批准门禁、多连接点、混合 LINE+ARC、来源追溯、25 点采集、原生 ARC 回读及群组变换。\n临时测试几何已回滚。")
+    UI.messagebox("R83 实机检查通过：统一 2D/3D 拓扑审核、显式批准门禁、Group 审核记录回读、多连接点、混合 LINE+ARC、来源追溯、25 点采集、原生 ARC 回读及群组变换。\n临时测试几何已回滚。")
     report
   rescue StandardError => e
     puts("R83_HOST_ACCEPTANCE_FAILURE=#{e.class}: #{e.message}")
