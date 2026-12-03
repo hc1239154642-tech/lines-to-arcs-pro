@@ -78,6 +78,33 @@ class R83DXFAnalyticSemanticsTest(unittest.TestCase):
         self.assertEqual(positive['source_geometry']['source_bulge'], 1.0)
         self.assertEqual(negative['source_geometry']['source_bulge'], -1.0)
 
+    def test_mixed_lwpolyline_line_and_bulge_keeps_segment_semantics(self):
+        handles = {}
+
+        def draw(model):
+            handles["mixed"] = model.add_lwpolyline(
+                [(0, 0, 0), (10, 0, 1), (20, 10, 0)], format="xyb"
+            ).dxf.handle
+
+        process, data = self.run_dxf(draw)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(len(data["strokes"]), 1)
+        stroke = data["strokes"][0]
+        self.assertEqual(stroke["source_handle"], handles["mixed"])
+        self.assertEqual(
+            [segment["type"] for segment in stroke["segments"]],
+            ["line", "circular_arc"],
+        )
+        self.assertEqual(
+            [segment["source_entity_segment_index"] for segment in stroke["segments"]],
+            [0, 1],
+        )
+        self.assertEqual(stroke["segments"][1]["source_geometry"]["source_bulge"], 1.0)
+        self.assertTrue(all(
+            segment["source_entity_handle"] == handles["mixed"]
+            for segment in stroke["segments"]
+        ))
+
     def test_existing_unsupported_visible_entity_still_fails_closed(self):
         def draw(model):
             model.add_spline([(0, 0), (10, 5), (20, 0)])
