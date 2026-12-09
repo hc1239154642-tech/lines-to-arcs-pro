@@ -69,7 +69,7 @@ module LinesToArcs3
         location=item[:point_mm].is_a?(Array) ? " · #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
         review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
       end
-      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · N/P 切换问题，T 查看，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
+      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm · E 调整偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
     end
 
     def inspect_topology_issues
@@ -178,12 +178,41 @@ module LinesToArcs3
       true
     end
 
+    def inspect_fits
+      details = @candidates.map do |candidate|
+        format('边链 %d：误差上界 %.6f mm', candidate.fetch(:preview_chain_index), candidate.fetch(:preview_error_bound_mm))
+      end
+      details.concat(@skipped.map do |entry|
+        reason = Chinese.label(entry[:reason])
+        detail = entry[:detail] || entry[:diagnostic_detail]
+        "边链 #{entry.fetch(:preview_chain_index)}：跳过 · #{[reason, detail].compact.join(' · ')}"
+      end)
+      UI.messagebox("最大允许偏差：#{@tolerance_mm} mm\n#{details.join("\n")}")
+    end
+
+    def repreview_with_tolerance
+      return if @finished
+      tolerance = Commands.prompt_preview_tolerance(@tolerance_mm)
+      return unless tolerance && tolerance != @tolerance_mm
+      unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path &&
+             @model.selection.to_a.map { |entity| GeometryIntegrity.identity(entity) }.sort == @selected_edge_ids
+        UI.messagebox('模型、编辑环境或选择已变化，请重新启动预览。')
+        return
+      end
+      command = @group_recovery ? :preview_imported_groups : :preview_selection
+      Commands.public_send(command, tolerance_mm: tolerance)
+    end
+
     def onLButtonDown(_flags, _x, _y, _view)
       commit
     end
 
     def onKeyDown(key, _repeat, _flags, view)
       case key
+      when 69,101 # E: refit with a different tolerance
+        return true if repreview_with_tolerance
+      when 68,100 # D: show fit results
+        inspect_fits
       when 78,110 # N: next topology issue
         count=Array(@topology_session[:issues]).length
         @topology_issue_cursor=@topology_issue_cursor>=count ? 1 : @topology_issue_cursor+1 if count>0
@@ -401,7 +430,7 @@ module LinesToArcs3
       false
     end
 
-    def preview_selection(tolerance_mm: PrecisionStandard::LIMIT_MM)
+    def preview_selection(tolerance_mm: nil)
       model=Sketchup.active_model
       unless model && model.valid?
         UI.messagebox('当前没有可用的 SketchUp 模型。')
@@ -416,6 +445,8 @@ module LinesToArcs3
         UI.messagebox('普通边链转换请只选择 Edge；已导入群组请使用「恢复已导入群组曲线」。')
         return
       end
+      tolerance_mm ||= prompt_preview_tolerance(PrecisionStandard::LIMIT_MM)
+      return false unless tolerance_mm
       collected=SketchUpCollector.collect_selection(selected,model:model)
       preview_collected(model,selected,collected,tolerance_mm)
     rescue StandardError => e
@@ -425,7 +456,7 @@ module LinesToArcs3
     # Read-only collection and preflight for a selected Group/ComponentInstance.
     # The source container is never exploded; nested transforms are retained.
     # Shared component definitions remain protected by the Builder gate.
-    def preview_imported_groups(tolerance_mm: PrecisionStandard::LIMIT_MM)
+    def preview_imported_groups(tolerance_mm: nil)
       model=Sketchup.active_model
       unless model && model.valid?
         UI.messagebox('当前没有可用的 SketchUp 模型。')
@@ -436,18 +467,29 @@ module LinesToArcs3
         UI.messagebox('请只选择一个或多个已导入的群组/组件，再执行曲线恢复。')
         return
       end
+      tolerance_mm ||= prompt_preview_tolerance(PrecisionStandard::LIMIT_MM)
+      return false unless tolerance_mm
       collected=SketchUpCollector.collect_selection(selected,model:model)
       preview_collected(model,selected,collected,tolerance_mm)
     rescue StandardError => e
       UI.messagebox("群组曲线恢复预览失败。 #{Chinese.error(e)}")
     end
 
+    def prompt_preview_tolerance(current)
+      values = UI.inputbox(['最大允许几何偏差（mm）'], [format('%.12g', current)], '曲线转换 · 拟合容差')
+      return unless values
+      tolerance = Float(values.first, exception: false)
+      return tolerance if tolerance && tolerance.finite? && tolerance.positive?
+      UI.messagebox('请输入大于零的有限数值（mm）。')
+      nil
+    end
+
     def preview_collected(model,selection_entities,collected,tolerance_mm)
       engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm)
       accepted=[]
       skipped=[]
-      retryable_fit=false
-      collected.each do |entry|
+      collected.each_with_index do |entry, index|
+        entry = entry.merge(preview_chain_index: index + 1)
         unless entry[:accepted]
           skipped << entry
           next
@@ -467,17 +509,15 @@ module LinesToArcs3
           skipped << entry.merge(reason: :already_single_edge)
         elsif fit[:accepted]
           begin
-            SketchUpBuilder.preflight_total_budget!(fit,tolerance_mm:tolerance_mm)
+            error_bound = SketchUpBuilder.preflight_total_budget!(fit,tolerance_mm:tolerance_mm)
           rescue StandardError => e
-            retryable_fit=true
             skipped << entry.merge(reason: :total_error_budget_exceeded,detail:e.message)
             next
           end
           vertices=entry[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
-          accepted << entry.merge(fit:fit,source_vertices:vertices,
+          accepted << entry.merge(fit:fit,preview_error_bound_mm:error_bound,source_vertices:vertices,
             source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
         else
-          retryable_fit ||= fit[:reason]==:no_model_within_tolerance
           skipped << entry.merge(reason:fit[:reason],diagnostic_index:fit[:index],
             diagnostic_value_mm:fit[:deviation_mm],diagnostic_detail:fit[:detail],
             projection_diagnostic:fit[:projection_diagnostic])
@@ -486,25 +526,11 @@ module LinesToArcs3
       if accepted.empty?
         histogram=skipped.group_by { |entry| entry[:reason] }
           .map { |reason,entries| "#{Chinese.label(reason)}：#{entries.length} 条" }.join("\n")
-        if retryable_fit && tolerance_mm==PrecisionStandard::LIMIT_MM
-          answer=UI.messagebox("没有曲线通过 0.10 mm 的几何误差检查。\n#{histogram}\n\n" \
-            "要输入更大的误差上限并重新预览近似恢复吗？原始几何会保留到你确认转换。",MB_YESNO)
-          return unless answer==IDYES
-          values=UI.inputbox(['近似恢复的几何误差上限（mm，须大于 0.10）'],[0.20],'近似恢复 · 重新预览')
-          return unless values
-          relaxed=Float(values.first,exception:false)
-          unless relaxed && relaxed.finite? && relaxed>PrecisionStandard::LIMIT_MM
-            UI.messagebox('请输入大于 0.10 mm 的有限数值。')
-            return
-          end
-          return preview_imported_groups(tolerance_mm:relaxed) if
-            selection_entities.all? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
-          return preview_selection(tolerance_mm:relaxed)
-        end
         UI.messagebox("当前没有可转换的边链（几何误差上限 #{tolerance_mm} mm）。\n#{histogram}\n原始几何已保留。")
-        return
+        return false
       end
       model.select_tool(PreviewTool.new(model,accepted,skipped,tolerance_mm,initial_selection:selection_entities))
+      true
     end
   end
 end
