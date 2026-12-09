@@ -474,6 +474,7 @@ module LinesToArcs3
           end
           created.concat(new_edges)
           created_by_entities[record[:entities]].concat(new_edges)
+          yield(index + 1) if block_given?
         end
         raise 'a generated Edge was invalidated by another candidate' unless created.all?(&:valid?)
         untouched.each_value { |before| assert_no_collateral_edge_mutation!(before, created) }

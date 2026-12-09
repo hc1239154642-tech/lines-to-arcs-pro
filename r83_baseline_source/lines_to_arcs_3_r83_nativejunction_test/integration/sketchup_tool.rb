@@ -18,6 +18,14 @@ module LinesToArcs3
     def initialize(model, candidates, skipped, tolerance_mm, initial_selection: nil)
       @model, @candidates, @skipped, @tolerance_mm = model, candidates, skipped, tolerance_mm
       @finished = false
+      @focusable_chains = (candidates + skipped).select do |record|
+        points = record[:points]
+        next true if Array(record[:source_edges]).any?
+        points.is_a?(Array) && points.length >= 2 && points.all? do |coords|
+          coords.is_a?(Array) && coords.length == 3 && coords.all? { |value| value.is_a?(Numeric) && value.finite? }
+        end
+      end.sort_by { |record| record.fetch(:preview_chain_index, 0) }
+      @focused_chain_index = -1
       @active_path = (model.active_path || []).dup
       @selection_entities = (initial_selection || candidates.flat_map { |c| c[:source_edges] }).uniq
       @group_recovery = @selection_entities.any? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
@@ -69,7 +77,8 @@ module LinesToArcs3
         location=item[:point_mm].is_a?(Array) ? " · #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
         review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
       end
-      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm · E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
+      focus_note = @focused_chain_label ? " · #{@focused_chain_label}" : ''
+      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm#{focus_note} · Tab 下一条，E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
     end
 
     def inspect_topology_issues
@@ -121,12 +130,56 @@ module LinesToArcs3
       end
     end
 
+    def focus_next_chain(view)
+      return if @focusable_chains.empty?
+      @focused_chain_index = (@focused_chain_index + 1) % @focusable_chains.length
+      record = @focusable_chains.fetch(@focused_chain_index)
+      samples = record[:points]
+      @focused_chain_mode = samples && samples.length >= 2 ? GL_LINE_STRIP : GL_LINES
+      @focused_chain_points = if @focused_chain_mode == GL_LINE_STRIP
+        samples.map { |coords| point(coords) }
+      else
+        transform = record[:transform] || Geom::Transformation.new
+        record.fetch(:source_edges).select(&:valid?).flat_map do |edge|
+          [edge.start.position.transform(transform), edge.end.position.transform(transform)]
+        end
+      end
+      return if @focused_chain_points.empty?
+      bounds = Geom::BoundingBox.new
+      @focused_chain_points.each { |coords| bounds.add(coords) }
+      camera = view.camera
+      offset = bounds.center - camera.target
+      forward = camera.direction
+      depth = offset.dot(forward)
+      pan = Geom::Vector3d.new(offset.x - depth * forward.x,
+                               offset.y - depth * forward.y,
+                               offset.z - depth * forward.z)
+      camera.set(camera.eye + pan, camera.target + pan, camera.up)
+      view.camera = camera
+
+      candidate_index = @candidates.index(record)
+      status = if candidate_index
+        deferred = TopologyReviewSession.deferred_recovery_indices(
+          @topology_session_records, unresolved_topology_issues, tolerance_mm: @tolerance_mm)
+        deferred.include?(candidate_index) ? '等待拓扑审核' : '拟合通过'
+      else
+        "跳过：#{Chinese.label(record[:reason])}"
+      end
+      number = record.fetch(:preview_chain_index, @focused_chain_index + 1)
+      @focused_chain_label = "边链 #{number}（#{@focused_chain_index + 1}/#{@focusable_chains.length}）#{status}"
+    end
+
     def draw(view)
       prepare_preview_visuals
       view.line_width = 2
       view.drawing_color = @tolerance_mm > PrecisionStandard::LIMIT_MM ? Sketchup::Color.new(232, 146, 32) : Sketchup::Color.new(18, 192, 90)
       @preview_visuals.each do |points|
         view.draw(GL_LINE_STRIP, points) if points.length >= 2
+      end
+      if @focused_chain_points
+        view.line_width = 5
+        view.drawing_color = Sketchup::Color.new(45, 155, 255)
+        view.draw(@focused_chain_mode, @focused_chain_points) if @focused_chain_points.length >= 2
       end
       # This is a read-only diagnostic overlay; no model entities are added.
       unless @rejection_hotspots.empty?
@@ -146,6 +199,7 @@ module LinesToArcs3
       box = Geom::BoundingBox.new
       @preview_visuals.each { |points| points.each { |p| box.add(p) } }
       @rejection_hotspots.each { |p| box.add(p) }
+      @focused_chain_points&.each { |p| box.add(p) }
       issue=Array(@topology_session[:issues])[@topology_issue_cursor-1]
       if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
           issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
@@ -222,7 +276,10 @@ module LinesToArcs3
     end
 
     def onKeyDown(key, _repeat, _flags, view)
+      return false if @finished
       case key
+      when 9 # Tab
+        focus_next_chain(view)
       when 69,101 # E: refit with a different tolerance
         return true if repreview_with_tolerance
       when 82,114 # R: recommend a tolerance within a user-provided ceiling
@@ -359,19 +416,41 @@ module LinesToArcs3
           candidate[:topology_review_session_json]=review_json
           candidate[:topology_review_decisions_json]=decisions_json
         end
-        created = SketchUpBuilder.replace_batch_transactionally(@model, candidates, tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots)
+        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        show_conversion_progress(0, candidates.length, started_at, '检查并准备')
+        created = SketchUpBuilder.replace_batch_transactionally(@model, candidates,
+          tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
+          stage = done == candidates.length ? '验证模型并提交' : '写入曲线'
+          show_conversion_progress(done, candidates.length, started_at, stage)
+        end
+        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+        Sketchup.status_text = format('转换完成：%d/%d 条 · %.2f 秒', candidates.length, candidates.length, elapsed)
         @model.selection.clear
         if @group_recovery
           @model.selection.add(@selection_entities.select(&:valid?))
         else
           @model.selection.add(created.select(&:valid?))
         end
-        UI.messagebox("#{mode_label}完成：转换 #{candidates.length} 条边链，生成 #{created.length} 条边，保留 #{@skipped.length + deferred.length} 条边链。")
+        UI.messagebox("#{mode_label}完成：转换 #{candidates.length} 条边链，生成 #{created.length} 条边，保留 #{@skipped.length + deferred.length} 条边链。\n耗时 #{format('%.2f', elapsed)} 秒。")
       rescue StandardError => e
+        Sketchup.status_text = '转换中止。'
         UI.messagebox("转换中止，已回滚。 #{Chinese.error(e)}")
       ensure
         @model.select_tool(nil)
       end
+    end
+
+    def show_conversion_progress(done, total, started_at, stage)
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return if done.positive? && done < total && @last_progress_refresh && now - @last_progress_refresh < 0.10
+      @last_progress_refresh = now
+      elapsed = now - started_at
+      filled = [done * 10 / total, 9].min
+      bar = '█' * filled + '░' * (10 - filled)
+      Sketchup.status_text = format('%s %s · %d/%d 条 · 已用 %.2f 秒', stage, bar, done, total, elapsed)
+      @model.active_view.refresh
+    rescue StandardError => e
+      warn("Lines To Arcs progress display: #{e.message}")
     end
 
     def preview_points(result)

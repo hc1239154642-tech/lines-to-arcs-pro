@@ -367,8 +367,14 @@ module LTA_R83_HostAcceptance
     record[:topology_review_decisions_json]=JSON.generate(
       schema:'lta-r3-topology-human-decisions-v1',decisions:[])
     snapshot=LinesToArcs3::GeometryIntegrity.snapshot_context(group.entities,chain[:source_edges])
+    progress=[]
     output=LinesToArcs3::SketchUpBuilder.replace_batch_transactionally(
-      model,[record],expected_integrity:{group.entities=>snapshot})
+      model,[record],expected_integrity:{group.entities=>snapshot}) { |done| progress << done }
+    assert!(progress==[1],'Group recovery progress did not report the successfully written chain')
+    recovered=LinesToArcs3::SketchUpCollector.collect_selection([group],model:model)
+    assert!(recovered.any? { |entry| entry[:reason]==:native_arc_protected } &&
+            recovered.none? { |entry| entry[:accepted] },
+            'reselecting the recovered native arc must not schedule another conversion')
     assert!(group.valid?,'selected Group container was destroyed')
     assert!(group.transformation.to_a==original_transform,'selected Group transformation changed')
     assert!(!output.empty? && output.all? { |edge| edge.valid? && edge.curve.is_a?(Sketchup::ArcCurve) },
