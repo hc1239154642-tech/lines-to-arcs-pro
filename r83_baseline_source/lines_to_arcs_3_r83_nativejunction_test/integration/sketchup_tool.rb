@@ -69,7 +69,7 @@ module LinesToArcs3
         location=item[:point_mm].is_a?(Array) ? " · #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
         review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
       end
-      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm · E 调整偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
+      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm · E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
     end
 
     def inspect_topology_issues
@@ -187,20 +187,30 @@ module LinesToArcs3
         detail = entry[:detail] || entry[:diagnostic_detail]
         "边链 #{entry.fetch(:preview_chain_index)}：跳过 · #{[reason, detail].compact.join(' · ')}"
       end)
-      UI.messagebox("最大允许偏差：#{@tolerance_mm} mm\n#{details.join("\n")}")
+      bounds = @candidates.map { |candidate| candidate.fetch(:preview_error_bound_mm) }
+      average = format('已通过边链的误差上界均值：%.6f mm', bounds.sum / bounds.length)
+      UI.messagebox("最大允许偏差：#{@tolerance_mm} mm\n#{average}\n#{details.join("\n")}")
     end
 
-    def repreview_with_tolerance
+    def repreview_with_tolerance(recommend: false)
       return if @finished
-      tolerance = Commands.prompt_preview_tolerance(@tolerance_mm)
-      return unless tolerance && tolerance != @tolerance_mm
+      label = recommend ? '推荐搜索的最大几何偏差（mm）' : '最大允许几何偏差（mm）'
+      tolerance = Commands.prompt_preview_tolerance(@tolerance_mm, label: label)
+      return unless tolerance && (recommend || tolerance != @tolerance_mm)
       unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path &&
              @model.selection.to_a.map { |entity| GeometryIntegrity.identity(entity) }.sort == @selected_edge_ids
         UI.messagebox('模型、编辑环境或选择已变化，请重新启动预览。')
         return
       end
+      if recommend
+        collected = SketchUpCollector.collect_selection(@selection_entities, model: @model)
+        return Commands.recommend_preview(@model, @selection_entities, collected, @tolerance_mm, tolerance)
+      end
       command = @group_recovery ? :preview_imported_groups : :preview_selection
       Commands.public_send(command, tolerance_mm: tolerance)
+    rescue StandardError => e
+      UI.messagebox("重新预览失败。 #{Chinese.error(e)}")
+      false
     end
 
     def onLButtonDown(_flags, _x, _y, _view)
@@ -211,6 +221,8 @@ module LinesToArcs3
       case key
       when 69,101 # E: refit with a different tolerance
         return true if repreview_with_tolerance
+      when 82,114 # R: recommend a tolerance within a user-provided ceiling
+        return true if repreview_with_tolerance(recommend: true)
       when 68,100 # D: show fit results
         inspect_fits
       when 78,110 # N: next topology issue
@@ -475,8 +487,8 @@ module LinesToArcs3
       UI.messagebox("群组曲线恢复预览失败。 #{Chinese.error(e)}")
     end
 
-    def prompt_preview_tolerance(current)
-      values = UI.inputbox(['最大允许几何偏差（mm）'], [format('%.12g', current)], '曲线转换 · 拟合容差')
+    def prompt_preview_tolerance(current, label: '最大允许几何偏差（mm）')
+      values = UI.inputbox([label], [format('%.12g', current)], '曲线转换 · 拟合容差')
       return unless values
       tolerance = Float(values.first, exception: false)
       return tolerance if tolerance && tolerance.finite? && tolerance.positive?
@@ -484,7 +496,33 @@ module LinesToArcs3
       nil
     end
 
-    def preview_collected(model,selection_entities,collected,tolerance_mm)
+    def recommend_preview(model, selection, collected, current, ceiling)
+      # Engine model selection can change with tolerance. Evaluate each sample
+      # directly and do not assume that pass counts increase monotonically.
+      tolerances = (1..8).map { |step| ceiling * (step / 8.0) }
+      tolerances << current if current <= ceiling
+      best = nil
+      samples = tolerances.select(&:positive?).uniq.sort.map do |tolerance|
+        candidates, skipped = fit_preview_candidates(model, collected, tolerance)
+        if best.nil? || candidates.length > best[1].length
+          best = [tolerance, candidates, skipped]
+        end
+        format('%.8g mm：%d/%d 条', tolerance, candidates.length, collected.length)
+      end
+      tolerance, candidates, skipped = best
+      if candidates.empty?
+        UI.messagebox("搜索范围内没有边链通过拟合和输出误差检查。\n#{samples.join("\n")}")
+        return false
+      end
+      tool = PreviewTool.new(model, candidates, skipped, tolerance, initial_selection: selection)
+      message = format("推荐 %.8g mm · %d/%d 条通过拟合和输出误差检查。\n", tolerance, candidates.length, collected.length)
+      message += "推荐值为已测试容差中达到最高通过数的最小值。应用后须完成拓扑审核。\n\n#{samples.join("\n")}\n\n应用到预览？"
+      return false unless UI.messagebox(message, MB_YESNO) == IDYES
+      model.select_tool(tool)
+      true
+    end
+
+    def fit_preview_candidates(model, collected, tolerance_mm)
       engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm)
       accepted=[]
       skipped=[]
@@ -523,6 +561,11 @@ module LinesToArcs3
             projection_diagnostic:fit[:projection_diagnostic])
         end
       end
+      [accepted, skipped]
+    end
+
+    def preview_collected(model,selection_entities,collected,tolerance_mm)
+      accepted, skipped = fit_preview_candidates(model, collected, tolerance_mm)
       if accepted.empty?
         histogram=skipped.group_by { |entry| entry[:reason] }
           .map { |reason,entries| "#{Chinese.label(reason)}：#{entries.length} 条" }.join("\n")
