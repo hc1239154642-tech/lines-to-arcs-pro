@@ -7,16 +7,41 @@
   input[type="number"] { width: 8em; margin-left: .5em; }
   input[type="range"] { display: block; width: 100%; margin: 14px 0; accent-color: #1767af; }
   p { margin: 10px 0; }
-  #note { color: #536175; }
+  #note, #topology { color: #536175; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  button { padding: 6px 10px; cursor: pointer; }
+  button:disabled { cursor: default; }
+  #commit { background: #1767af; color: white; border: 1px solid #1767af; border-radius: 3px; }
+  #commit:disabled { opacity: .55; }
 </style>
 <label>最大允许几何偏差（mm） <input id="value" type="number" min="0" step="any"></label>
 <input id="slider" type="range" min="0.000001" max="1" step="any" aria-label="最大允许几何偏差">
 <p id="status" role="status"></p>
-<p id="note">拖动后重新拟合。改变容差会重新进行拓扑审核。</p>
+<p id="chain">可逐条定位预览边链。</p>
+<div class="controls" role="group" aria-label="边链与拟合">
+  <button type="button" data-key="9">定位下一条</button>
+  <button type="button" data-key="68">拟合诊断</button>
+  <button type="button" data-key="82" id="recommend">推荐容差</button>
+</div>
+<p id="topology"></p>
+<div class="controls" role="group" aria-label="拓扑审核">
+  <button type="button" data-key="80">上一问题</button>
+  <button type="button" data-key="78">下一问题</button>
+  <button type="button" data-key="84">查看详情</button>
+  <button type="button" data-key="75">保持分离</button>
+  <button type="button" data-key="66">撤销决定</button>
+</div>
+<p id="note">调整容差会重新进行拓扑审核。</p>
+<div class="controls">
+  <button type="button" data-key="13" id="commit" disabled>确认转换</button>
+  <button type="button" data-key="27">取消</button>
+</div>
 <script>
   const number = document.getElementById('value');
   const slider = document.getElementById('slider');
   const status = document.getElementById('status');
+  const commit = document.getElementById('commit');
+  const recommend = document.getElementById('recommend');
   let timer;
   let revision = 0;
 
@@ -25,7 +50,23 @@
     slider.max = Math.max(Number(slider.max), data.tolerance);
     slider.min = Math.min(Number(slider.min), data.tolerance);
     number.value = slider.value = data.tolerance;
+    commit.disabled = data.passed === 0;
+    recommend.disabled = false;
     status.textContent = data.error || `拟合通过 ${data.passed} 条，跳过 ${data.skipped} 条`;
+  }
+
+  function showProgress(message) {
+    status.textContent = message;
+    for (const control of document.querySelectorAll('button, input')) control.disabled = true;
+  }
+
+  function showContext(data) {
+    document.getElementById('chain').textContent = data.chain || '可逐条定位预览边链。';
+    document.getElementById('topology').textContent = data.topology;
+  }
+
+  for (const button of document.querySelectorAll('button[data-key]')) {
+    button.addEventListener('click', () => sketchup.action(Number(button.dataset.key)));
   }
 
   function requestPreview(value, delay) {
@@ -33,6 +74,7 @@
     const request = ++revision;
     sketchup.pending(request);
     status.textContent = '正在重新拟合…';
+    commit.disabled = recommend.disabled = true;
     timer = setTimeout(() => sketchup.preview(value, request), delay);
   }
 

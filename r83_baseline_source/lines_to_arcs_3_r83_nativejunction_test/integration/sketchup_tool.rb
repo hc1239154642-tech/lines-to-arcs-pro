@@ -78,6 +78,10 @@ module LinesToArcs3
         review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
       end
       focus_note = @focused_chain_label ? " · #{@focused_chain_label}" : ''
+      if @tolerance_panel
+        context = {chain: @focused_chain_label, topology: review_note}
+        @tolerance_panel[:dialog].execute_script("showContext(#{JSON.generate(context)})")
+      end
       Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm#{focus_note} · Tab 下一条，S 容差滑杆，E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
     end
 
@@ -252,13 +256,21 @@ module LinesToArcs3
 
     def show_tolerance_panel
       return @tolerance_panel[:dialog].bring_to_front if @tolerance_panel
-      dialog = UI::HtmlDialog.new(dialog_title: '转换预览 · 几何偏差', width: 390, height: 260,
+      dialog = UI::HtmlDialog.new(dialog_title: '线转弧 · 转换预览', width: 455, height: 420,
                                   style: UI::HtmlDialog::STYLE_DIALOG)
       panel = {dialog: dialog, owner: self, pending: false}
       @tolerance_panel = panel
-      dialog.add_action_callback('ready') { panel[:owner].update_tolerance_panel }
+      dialog.add_action_callback('ready') do
+        panel[:owner].update_tolerance_panel
+        panel[:owner].refresh_topology_status
+      end
+      dialog.add_action_callback('action') do |_context, key|
+        owner = panel[:owner]
+        owner.onKeyDown(key, 1, 0, @model.active_view) if [9, 13, 27, 66, 68, 75, 78, 80, 82, 84].include?(key)
+      end
       dialog.add_action_callback('pending') do |_context, revision|
         panel[:pending] = revision
+        panel[:revision] = revision
       end
       dialog.add_action_callback('preview') do |_context, input, revision|
         panel[:owner].apply_panel_tolerance(input, panel, revision)
@@ -283,7 +295,7 @@ module LinesToArcs3
     def update_tolerance_panel(error = nil, revision = nil)
       return unless @tolerance_panel
       data = {tolerance: @tolerance_mm, passed: @candidates.length, skipped: @skipped.length,
-              error: error, revision: revision}
+              error: error, revision: revision || @tolerance_panel[:revision]}
       @tolerance_panel[:dialog].execute_script("showPreview(#{JSON.generate(data)})")
     end
 
@@ -296,14 +308,23 @@ module LinesToArcs3
         collected = SketchUpCollector.collect_selection(@selection_entities, model: @model)
         candidates, skipped = Commands.fit_preview_candidates(@model, collected, tolerance)
         tool = PreviewTool.new(@model, candidates, skipped, tolerance, initial_selection: @selection_entities)
-        tool.attach_tolerance_panel(panel)
-        @model.select_tool(tool)
+        install_preview(tool)
       end
       panel[:owner].update_tolerance_panel(nil, revision)
     rescue StandardError => e
       panel[:owner].update_tolerance_panel(Chinese.error(e), revision)
     ensure
       panel[:pending] = false if panel[:pending] == revision
+    end
+
+    def install_preview(tool)
+      panel = @tolerance_panel
+      tool.attach_tolerance_panel(panel) if panel
+      @model.select_tool(tool)
+      panel ? tool.update_tolerance_panel : tool.show_tolerance_panel
+    rescue StandardError
+      panel[:owner] = self if panel
+      raise
     end
 
     def attach_tolerance_panel(panel)
@@ -317,7 +338,7 @@ module LinesToArcs3
     end
 
     def repreview_with_tolerance(recommend: false)
-      return if @finished
+      return if @finished || (@tolerance_panel && @tolerance_panel[:pending])
       label = recommend ? '推荐搜索的最大几何偏差（mm）' : '最大允许几何偏差（mm）'
       tolerance = Commands.prompt_preview_tolerance(@tolerance_mm, label: label)
       return unless tolerance && (recommend || tolerance != @tolerance_mm)
@@ -327,7 +348,9 @@ module LinesToArcs3
       end
       if recommend
         collected = SketchUpCollector.collect_selection(@selection_entities, model: @model)
-        return Commands.recommend_preview(@model, @selection_entities, collected, @tolerance_mm, tolerance)
+        return Commands.recommend_preview(@model, @selection_entities, collected, @tolerance_mm, tolerance) do |tool|
+          install_preview(tool)
+        end
       end
       command = @group_recovery ? :preview_imported_groups : :preview_selection
       Commands.public_send(command, tolerance_mm: tolerance)
@@ -522,7 +545,9 @@ module LinesToArcs3
       elapsed = now - started_at
       filled = [done * 10 / total, 9].min
       bar = '█' * filled + '░' * (10 - filled)
-      Sketchup.status_text = format('%s %s · %d/%d 条 · 已用 %.2f 秒', stage, bar, done, total, elapsed)
+      message = format('%s %s · %d/%d 条 · 已用 %.2f 秒', stage, bar, done, total, elapsed)
+      Sketchup.status_text = message
+      @tolerance_panel&.fetch(:dialog)&.execute_script("showProgress(#{JSON.generate(message)})")
       @model.active_view.refresh
     rescue StandardError => e
       warn("Lines To Arcs progress display: #{e.message}")
@@ -642,8 +667,7 @@ module LinesToArcs3
         UI.messagebox('普通边链转换请只选择 Edge；已导入群组请使用「恢复已导入群组曲线」。')
         return
       end
-      tolerance_mm ||= prompt_preview_tolerance(PrecisionStandard::LIMIT_MM)
-      return false unless tolerance_mm
+      tolerance_mm ||= PrecisionStandard::LIMIT_MM
       collected=SketchUpCollector.collect_selection(selected,model:model)
       preview_collected(model,selected,collected,tolerance_mm)
     rescue StandardError => e
@@ -664,8 +688,7 @@ module LinesToArcs3
         UI.messagebox('请只选择一个或多个已导入的群组/组件，再执行曲线恢复。')
         return
       end
-      tolerance_mm ||= prompt_preview_tolerance(PrecisionStandard::LIMIT_MM)
-      return false unless tolerance_mm
+      tolerance_mm ||= PrecisionStandard::LIMIT_MM
       collected=SketchUpCollector.collect_selection(selected,model:model)
       preview_collected(model,selected,collected,tolerance_mm)
     rescue StandardError => e
@@ -711,7 +734,12 @@ module LinesToArcs3
       message = format("推荐 %.8g mm · %d/%d 条通过拟合和输出误差检查。\n", tolerance, candidates.length, collected.length)
       message += "推荐值为已测试容差中达到最高通过数的最小值。应用后须完成拓扑审核。\n\n#{samples.join("\n")}\n\n应用到预览？"
       return false unless UI.messagebox(message, MB_YESNO) == IDYES
-      model.select_tool(tool)
+      if block_given?
+        yield(tool)
+      else
+        model.select_tool(tool)
+        tool.show_tolerance_panel
+      end
       true
     end
 
@@ -759,7 +787,9 @@ module LinesToArcs3
 
     def preview_collected(model,selection_entities,collected,tolerance_mm)
       accepted, skipped = fit_preview_candidates(model, collected, tolerance_mm)
-      model.select_tool(PreviewTool.new(model,accepted,skipped,tolerance_mm,initial_selection:selection_entities))
+      tool = PreviewTool.new(model, accepted, skipped, tolerance_mm, initial_selection: selection_entities)
+      model.select_tool(tool)
+      tool.show_tolerance_panel
       true
     end
   end
