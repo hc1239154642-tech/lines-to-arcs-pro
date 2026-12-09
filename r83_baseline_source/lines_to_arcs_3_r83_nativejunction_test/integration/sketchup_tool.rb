@@ -34,7 +34,7 @@ module LinesToArcs3
       end
       @topology_session = TopologyReviewSession.capture(@topology_session_records,
         source:@group_recovery ? :imported_group_recovery : :selected_edge_recovery)
-      unless @topology_session[:complete] && [:reviewed,:reviewed_3d].include?(@topology_session[:status])
+      unless candidates.empty? || (@topology_session[:complete] && [:reviewed,:reviewed_3d].include?(@topology_session[:status]))
         raise "topology review blocked: #{@topology_session[:detail] || @topology_session[:status]}"
       end
       @topology_decisions={}
@@ -78,7 +78,7 @@ module LinesToArcs3
         review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
       end
       focus_note = @focused_chain_label ? " · #{@focused_chain_label}" : ''
-      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm#{focus_note} · Tab 下一条，E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
+      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm#{focus_note} · Tab 下一条，S 容差滑杆，E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
     end
 
     def inspect_topology_issues
@@ -246,8 +246,74 @@ module LinesToArcs3
         "边链 #{entry.fetch(:preview_chain_index)}：跳过 · #{[reason, detail].compact.join(' · ')}"
       end)
       bounds = @candidates.map { |candidate| candidate.fetch(:preview_error_bound_mm) }
-      average = format('已通过边链的误差上界均值：%.6f mm', bounds.sum / bounds.length)
+      average = bounds.empty? ? '无通过边链' : format('已通过边链的误差上界均值：%.6f mm', bounds.sum / bounds.length)
       UI.messagebox("最大允许偏差：#{@tolerance_mm} mm\n#{average}\n#{details.join("\n")}")
+    end
+
+    def show_tolerance_panel
+      return @tolerance_panel[:dialog].bring_to_front if @tolerance_panel
+      dialog = UI::HtmlDialog.new(dialog_title: '转换预览 · 几何偏差', width: 390, height: 260,
+                                  style: UI::HtmlDialog::STYLE_DIALOG)
+      panel = {dialog: dialog, owner: self, pending: false}
+      @tolerance_panel = panel
+      dialog.add_action_callback('ready') { panel[:owner].update_tolerance_panel }
+      dialog.add_action_callback('pending') do |_context, revision|
+        panel[:pending] = revision
+      end
+      dialog.add_action_callback('preview') do |_context, input, revision|
+        panel[:owner].apply_panel_tolerance(input, panel, revision)
+      end
+      dialog.set_on_closed do
+        panel[:pending] = false
+        panel[:owner].detach_tolerance_panel(panel)
+      end
+      dialog.set_file(File.join(__dir__, 'tolerance_preview.html'))
+      dialog.show
+    end
+
+    def detach_tolerance_panel(panel)
+      @tolerance_panel = nil if @tolerance_panel.equal?(panel)
+    end
+
+    def deactivate(_view)
+      panel = @tolerance_panel
+      panel[:dialog].close if panel && panel[:owner].equal?(self)
+    end
+
+    def update_tolerance_panel(error = nil, revision = nil)
+      return unless @tolerance_panel
+      data = {tolerance: @tolerance_mm, passed: @candidates.length, skipped: @skipped.length,
+              error: error, revision: revision}
+      @tolerance_panel[:dialog].execute_script("showPreview(#{JSON.generate(data)})")
+    end
+
+    def apply_panel_tolerance(input, panel, revision)
+      return if @finished || !@tolerance_panel.equal?(panel) || panel[:pending] != revision
+      tolerance = Float(input, exception: false)
+      raise ArgumentError, '请输入大于零的有限偏差。' unless tolerance&.finite? && tolerance.positive?
+      if tolerance != @tolerance_mm
+        raise '模型、编辑环境或选择已变化，请重新启动预览。' unless preview_context_current?
+        collected = SketchUpCollector.collect_selection(@selection_entities, model: @model)
+        candidates, skipped = Commands.fit_preview_candidates(@model, collected, tolerance)
+        tool = PreviewTool.new(@model, candidates, skipped, tolerance, initial_selection: @selection_entities)
+        tool.attach_tolerance_panel(panel)
+        @model.select_tool(tool)
+      end
+      panel[:owner].update_tolerance_panel(nil, revision)
+    rescue StandardError => e
+      panel[:owner].update_tolerance_panel(Chinese.error(e), revision)
+    ensure
+      panel[:pending] = false if panel[:pending] == revision
+    end
+
+    def attach_tolerance_panel(panel)
+      @tolerance_panel = panel
+      panel[:owner] = self
+    end
+
+    def preview_context_current?
+      Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path &&
+        @model.selection.to_a.map { |entity| GeometryIntegrity.identity(entity) }.sort == @selected_edge_ids
     end
 
     def repreview_with_tolerance(recommend: false)
@@ -255,8 +321,7 @@ module LinesToArcs3
       label = recommend ? '推荐搜索的最大几何偏差（mm）' : '最大允许几何偏差（mm）'
       tolerance = Commands.prompt_preview_tolerance(@tolerance_mm, label: label)
       return unless tolerance && (recommend || tolerance != @tolerance_mm)
-      unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path &&
-             @model.selection.to_a.map { |entity| GeometryIntegrity.identity(entity) }.sort == @selected_edge_ids
+      unless preview_context_current?
         UI.messagebox('模型、编辑环境或选择已变化，请重新启动预览。')
         return
       end
@@ -280,6 +345,8 @@ module LinesToArcs3
       case key
       when 9 # Tab
         focus_next_chain(view)
+      when 83,115 # S: open the tolerance slider
+        show_tolerance_panel
       when 69,101 # E: refit with a different tolerance
         return true if repreview_with_tolerance
       when 82,114 # R: recommend a tolerance within a user-provided ceiling
@@ -325,6 +392,14 @@ module LinesToArcs3
 
     def commit
       return if @finished
+      if @tolerance_panel && @tolerance_panel[:pending]
+        UI.messagebox('请等待滑杆的新预览完成，再确认转换。')
+        return false
+      end
+      if @candidates.empty?
+        UI.messagebox('当前没有可转换的边链。按 S 或 E 调整误差上限。')
+        return false
+      end
       unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path
         UI.messagebox('模型或编辑环境已变化，转换已取消。')
         return cancel
@@ -611,15 +686,23 @@ module LinesToArcs3
       # directly and do not assume that pass counts increase monotonically.
       tolerances = (1..8).map { |step| ceiling * (step / 8.0) }
       tolerances << current if current <= ceiling
-      best = nil
-      samples = tolerances.select(&:positive?).uniq.sort.map do |tolerance|
-        candidates, skipped = fit_preview_candidates(model, collected, tolerance)
-        if best.nil? || candidates.length > best[1].length
-          best = [tolerance, candidates, skipped]
-        end
-        format('%.8g mm：%d/%d 条', tolerance, candidates.length, collected.length)
+      evaluated = {}
+      evaluate = lambda do |tolerance|
+        evaluated[tolerance] ||= fit_preview_candidates(model, collected, tolerance)
       end
-      tolerance, candidates, skipped = best
+      tolerances.select(&:positive?).uniq.sort.each { |tolerance| evaluate.call(tolerance) }
+      # Refine the first interval leading to the best observed pass count.
+      # Sampling four interior values keeps fitting work bounded.
+      ranking = ->(entry) { [-entry.last.first.length, entry.first] }
+      best_value, = evaluated.to_a.min_by(&ranking)
+      lower = evaluated.keys.select { |value| value < best_value }.max || 0.0
+      if evaluated.fetch(best_value).first.any?
+        (1..4).each { |step| evaluate.call(lower + (best_value - lower) * (step / 5.0)) }
+      end
+      tolerance, (candidates, skipped) = evaluated.to_a.min_by(&ranking)
+      samples = evaluated.sort.map do |value, (passed, _skipped)|
+        format('%.8g mm：%d/%d 条', value, passed.length, collected.length)
+      end
       if candidates.empty?
         UI.messagebox("搜索范围内没有边链通过拟合和输出误差检查。\n#{samples.join("\n")}")
         return false
@@ -676,12 +759,6 @@ module LinesToArcs3
 
     def preview_collected(model,selection_entities,collected,tolerance_mm)
       accepted, skipped = fit_preview_candidates(model, collected, tolerance_mm)
-      if accepted.empty?
-        histogram=skipped.group_by { |entry| entry[:reason] }
-          .map { |reason,entries| "#{Chinese.label(reason)}：#{entries.length} 条" }.join("\n")
-        UI.messagebox("当前没有可转换的边链（几何误差上限 #{tolerance_mm} mm）。\n#{histogram}\n原始几何已保留。")
-        return false
-      end
       model.select_tool(PreviewTool.new(model,accepted,skipped,tolerance_mm,initial_selection:selection_entities))
       true
     end

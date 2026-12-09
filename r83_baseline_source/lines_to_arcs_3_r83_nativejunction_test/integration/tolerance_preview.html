@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>转换预览</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 18px; color: #202838; }
+  input[type="number"] { width: 8em; margin-left: .5em; }
+  input[type="range"] { display: block; width: 100%; margin: 14px 0; accent-color: #1767af; }
+  p { margin: 10px 0; }
+  #note { color: #536175; }
+</style>
+<label>最大允许几何偏差（mm） <input id="value" type="number" min="0" step="any"></label>
+<input id="slider" type="range" min="0.000001" max="1" step="any" aria-label="最大允许几何偏差">
+<p id="status" role="status"></p>
+<p id="note">拖动后重新拟合。改变容差会重新进行拓扑审核。</p>
+<script>
+  const number = document.getElementById('value');
+  const slider = document.getElementById('slider');
+  const status = document.getElementById('status');
+  let timer;
+  let revision = 0;
+
+  function showPreview(data) {
+    if (revision !== 0 && data.revision !== revision) return;
+    slider.max = Math.max(Number(slider.max), data.tolerance);
+    slider.min = Math.min(Number(slider.min), data.tolerance);
+    number.value = slider.value = data.tolerance;
+    status.textContent = data.error || `拟合通过 ${data.passed} 条，跳过 ${data.skipped} 条`;
+  }
+
+  function requestPreview(value, delay) {
+    clearTimeout(timer);
+    const request = ++revision;
+    sketchup.pending(request);
+    status.textContent = '正在重新拟合…';
+    timer = setTimeout(() => sketchup.preview(value, request), delay);
+  }
+
+  slider.addEventListener('input', () => {
+    number.value = slider.value;
+    requestPreview(slider.value, 180);
+  });
+  slider.addEventListener('change', () => requestPreview(slider.value, 0));
+  number.addEventListener('change', () => requestPreview(number.value, 0));
+  window.addEventListener('DOMContentLoaded', () => sketchup.ready());
+</script>
+</html>
