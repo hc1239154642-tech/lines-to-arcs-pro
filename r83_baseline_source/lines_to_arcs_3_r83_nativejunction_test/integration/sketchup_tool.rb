@@ -179,8 +179,12 @@ module LinesToArcs3
     end
 
     def inspect_fits
-      details = @candidates.map do |candidate|
-        format('边链 %d：误差上界 %.6f mm', candidate.fetch(:preview_chain_index), candidate.fetch(:preview_error_bound_mm))
+      deferred = TopologyReviewSession.deferred_recovery_indices(
+        @topology_session_records, unresolved_topology_issues, tolerance_mm: @tolerance_mm)
+      details = @candidates.each_with_index.map do |candidate, index|
+        status = deferred.include?(index) ? '拟合通过，等待拓扑审核' : '拟合通过'
+        format('边链 %d：%s，误差上界 %.6f mm', candidate.fetch(:preview_chain_index),
+               status, candidate.fetch(:preview_error_bound_mm))
       end
       details.concat(@skipped.map do |entry|
         reason = Chinese.label(entry[:reason])
@@ -264,11 +268,6 @@ module LinesToArcs3
 
     def commit
       return if @finished
-      unresolved=unresolved_topology_issues
-      unless unresolved.empty?
-        UI.messagebox("拓扑关系尚未逐项审核：#{unresolved.length} 项未处理。\n请使用 N/P 切换，K 明确保持分离，T 查看详情，B 撤销。\n此恢复入口不提供跨笔画自动焊接。")
-        return false
-      end
       unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path
         UI.messagebox('模型或编辑环境已变化，转换已取消。')
         return cancel
@@ -285,8 +284,37 @@ module LinesToArcs3
         UI.messagebox("预览后几何已变化，转换已取消。 #{Chinese.error(e)}")
         return cancel
       end
-      kinds = @candidates.group_by { |c| c[:fit][:model_type] }.map { |type, records| "#{Chinese.label(type)}：#{records.length}" }.join(', ')
-      projection_warnings = @candidates.filter_map { |c| c[:fit][:projection_diagnostic] }
+      unresolved = unresolved_topology_issues
+      deferred = TopologyReviewSession.deferred_recovery_indices(
+        @topology_session_records, unresolved, tolerance_mm: @tolerance_mm)
+      candidates = @candidates.each_with_index.filter_map { |record, index| record unless deferred.include?(index) }
+      if candidates.empty?
+        UI.messagebox("当前边链都涉及待审核拓扑或与其相邻。请使用 N/P 切换问题，K 明确保持分离，T 查看详情。")
+        return false
+      end
+      review_session = @topology_session
+      integrity_snapshots = @integrity_snapshots
+      if deferred.any?
+        review_session = TopologyReviewSession.capture(candidates, source: @topology_session[:source])
+        unless review_session[:complete] && review_session[:issues].all? { |issue|
+          @topology_decisions[issue[:issue_id].to_s] == 'keep_separate'
+        }
+          UI.messagebox('独立边链重新审核后仍有未确认的拓扑关系，模型未修改。')
+          return false
+        end
+        ids = review_session[:issues].map { |issue| issue[:issue_id] }
+        review_session = TopologyReviewSession.keep_separate(review_session, ids, actor: 'SketchUp user') unless ids.empty?
+        integrity_snapshots = candidates.group_by { |record| record[:entities] }.to_h do |entities, records|
+          edges = records.flat_map { |record| record[:source_edges] }.uniq
+          [entities, GeometryIntegrity.snapshot_context(entities, edges)]
+        end
+      end
+      deferred_note = if deferred.any?
+        numbers = deferred.map { |index| @candidates.fetch(index)[:preview_chain_index] || index + 1 }
+        "等待拓扑审核并保留原样：边链 #{numbers.join('、')}。\n"
+      end
+      kinds = candidates.group_by { |c| c[:fit][:model_type] }.map { |type, records| "#{Chinese.label(type)}：#{records.length}" }.join(', ')
+      projection_warnings = candidates.filter_map { |c| c[:fit][:projection_diagnostic] }
       ellipse_count = projection_warnings.count { |d| d[:kind] == :possible_flattened_ellipse }
       tilt_count = projection_warnings.count { |d| d[:kind] == :measured_3d_circle_plane }
       projection_note = []
@@ -294,10 +322,10 @@ module LinesToArcs3
       projection_note << "#{ellipse_count} 个疑似投影椭圆的闭环，原始空间半径未知" if ellipse_count > 0
       skipped = @skipped.group_by { |c| c[:reason] }.map { |reason, records| "#{Chinese.label(reason)}：#{records.length}" }.join(', ')
       scope_note = @group_recovery ? '仅修改选定群组或已确认唯一的组件定义；可使用撤销恢复。' : '仅修改当前编辑环境，可使用撤销恢复。'
-      answer = UI.messagebox("#{mode_label}：转换 #{@candidates.length} 条边链？\n" \
+      answer = UI.messagebox("#{mode_label}：转换 #{candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
-        "几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
-        "#{scope_note}\n#{TopologyReviewSession.summary(@topology_session)}\n已逐项确认保持分离：#{@topology_decisions.length} 项；此入口不执行跨笔画焊接。", MB_YESNO)
+        "#{deferred_note}几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
+        "#{scope_note}\n#{TopologyReviewSession.summary(review_session)}\n已逐项确认保持分离：#{@topology_decisions.length} 项；此入口不执行跨笔画焊接。", MB_YESNO)
       return cancel unless answer == IDYES
       # Check again after modal confirmation; the model/edit path might change
       # through another extension before the operation begins.
@@ -311,31 +339,34 @@ module LinesToArcs3
       end
       begin
         TopologyReviewSession.verify!(@topology_session,@topology_session_records)
+        @integrity_snapshots.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
       rescue StandardError => e
         UI.messagebox("拓扑审核快照已失效，转换已取消。 #{Chinese.error(e)}")
         return cancel
       end
       @finished = true
       begin
-        review_json=JSON.generate(TopologyReviewSession.report(@topology_session))
+        review_json=JSON.generate(TopologyReviewSession.report(review_session))
         decisions_json=JSON.generate({
           schema:'lta-r3-topology-human-decisions-v1',
-          decisions:@topology_decisions.map { |issue_id,decision|
+          decisions:@topology_decisions.select { |issue_id, _|
+            review_session[:issues].any? { |issue| issue[:issue_id].to_s == issue_id }
+          }.map { |issue_id,decision|
             {issue_id:issue_id,decision:decision,actor:'SketchUp user',geometry_changed:false}
           }
         })
-        @candidates.each do |candidate|
+        candidates.each do |candidate|
           candidate[:topology_review_session_json]=review_json
           candidate[:topology_review_decisions_json]=decisions_json
         end
-        created = SketchUpBuilder.replace_batch_transactionally(@model, @candidates, tolerance_mm: @tolerance_mm, expected_integrity: @integrity_snapshots)
+        created = SketchUpBuilder.replace_batch_transactionally(@model, candidates, tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots)
         @model.selection.clear
         if @group_recovery
           @model.selection.add(@selection_entities.select(&:valid?))
         else
           @model.selection.add(created.select(&:valid?))
         end
-        UI.messagebox("#{mode_label}完成：转换 #{@candidates.length} 条边链，生成 #{created.length} 条边，跳过 #{@skipped.length} 条边链。")
+        UI.messagebox("#{mode_label}完成：转换 #{candidates.length} 条边链，生成 #{created.length} 条边，保留 #{@skipped.length + deferred.length} 条边链。")
       rescue StandardError => e
         UI.messagebox("转换中止，已回滚。 #{Chinese.error(e)}")
       ensure

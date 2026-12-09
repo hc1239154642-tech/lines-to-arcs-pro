@@ -63,6 +63,31 @@ module LinesToArcs3
         Digest::SHA256.hexdigest(JSON.generate(normalized_records(records)))
       end
 
+      # Defer the entire neighborhood of each unresolved contact. Expanded
+      # source bounds include the maximum possible output displacement, so a
+      # fit cannot create a new contact with geometry deferred by this plan.
+      def deferred_recovery_indices(records, unresolved, tolerance_mm:)
+        deferred = unresolved.flat_map { |issue| issue.values_at(:stroke_a, :stroke_b) }.uniq
+        return deferred if deferred.empty?
+        padding = tolerance_mm + PrecisionStandard::JUNCTION_SEARCH_MM
+        bounds = normalized_records(records).map do |record|
+          record.fetch(:points).transpose.map { |axis| axis.minmax }
+        end
+        remaining = bounds.each_index.to_a - deferred
+        cursor = 0
+        while cursor < deferred.length
+          left = bounds.fetch(deferred[cursor])
+          adjacent, remaining = remaining.partition do |index|
+            left.zip(bounds.fetch(index)).all? do |(low, high), (other_low, other_high)|
+              low - 2 * padding <= other_high && other_low - 2 * padding <= high
+            end
+          end
+          deferred.concat(adjacent)
+          cursor += 1
+        end
+        deferred.sort
+      end
+
       def capture(records, source:)
         normalized=normalized_records(records)
         digest=Digest::SHA256.hexdigest(JSON.generate(normalized))

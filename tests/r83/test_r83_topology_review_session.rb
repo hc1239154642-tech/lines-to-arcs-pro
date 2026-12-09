@@ -14,6 +14,19 @@ class R83TopologyReviewSessionTest < Minitest::Test
     ]
   end
 
+  def test_recovery_defers_contact_and_nearby_chains_without_blocking_independent_chain
+    records = crossing_records + [
+      {points: [[10.25, 0.0, 0.0], [20.0, 0.0, 0.0]]},
+      {points: [[20.25, 0.0, 0.0], [30.0, 0.0, 0.0]]},
+      {points: [[100.0, 0.0, 0.0], [110.0, 0.0, 0.0]]}
+    ]
+    unresolved = [{stroke_a: 0, stroke_b: 1}]
+
+    assert_equal [0, 1, 2, 3],
+      TopologyReviewSession.deferred_recovery_indices(records, unresolved, tolerance_mm: 0.10)
+    assert_empty TopologyReviewSession.deferred_recovery_indices(records, [], tolerance_mm: 0.10)
+  end
+
   def test_legacy_mutable_session_constructor_and_issue_api_remain_available
     records=[
       {points:[[0.0,0.0,0.0],[10.0,0.0,0.0]],fit:{accepted:false}},
