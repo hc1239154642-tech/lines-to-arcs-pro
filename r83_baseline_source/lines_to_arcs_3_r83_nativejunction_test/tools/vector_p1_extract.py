@@ -363,9 +363,11 @@ def dxf_extract(source):
     def xy(v):
         if abs(float(v[2]))>1e-8:raise ValueError('nonplanar DXF entity: flatten explicitly in CAD first')
         return [finite(v[0]),finite(v[1])]
-    def loop(parts,layer,color,index):
+    def loop(parts,layer,color,index,source_handle,source_entity_type):
         if not parts:return
-        strokes.append({'source_path':index,'subpath':0,'closed':dist(parts[0]['p'][0],parts[-1]['p'][-1])<1e-5,
+        strokes.append({'source_path':index,'source_handle':source_handle,
+                        'source_entity_type':source_entity_type,'subpath':0,
+                        'closed':dist(parts[0]['p'][0],parts[-1]['p'][-1])<1e-5,
                         'segments':parts,'layer':layer,'color_hex':color,'source_kind':'dxf'})
         for seg in parts:
             bounds.extend(seg['p'])
@@ -433,14 +435,18 @@ def dxf_extract(source):
             parts=[];pairs=[(k,(k+1)%len(vertices)) for k in range(len(vertices) if ent.closed else len(vertices)-1)]
             for i,j in pairs:
                 x,y,bulge=vertices[i];xx,yy,_=vertices[j];a=[x,y];b=[xx,yy]
-                if abs(bulge)<1e-12:parts.append(line(a,b));continue
+                if abs(bulge)<1e-12:
+                    part=line(a,b);part['source_vertex_index']=i;part['source_bulge']=0.0
+                    parts.append(part);continue
                 # Signed bulge, derive exact center and sweep via finite chord geometry.
                 chord=dist(a,b);bb=float(bulge);radius=chord*(1+bb*bb)/(4*abs(bb))
                 mid=mul(add(a,b),.5);n=[-(b[1]-a[1])/chord,(b[0]-a[0])/chord]
                 center=add(mid,mul(n,chord*(1-bb*bb)/(4*bb)))
                 start=math.atan2(a[1]-center[1],a[0]-center[0]);delta=4*math.atan(bb)
-                parts.append({'type':'elliptical_arc','center':center,'rx':radius,'ry':radius,'rotation_rad':0.,
-                              'start_rad':start,'sweep_rad':delta,'p':[a,b]})
+                part={'type':'elliptical_arc','center':center,'rx':radius,'ry':radius,'rotation_rad':0.,
+                      'start_rad':start,'sweep_rad':delta,'p':[a,b]}
+                part['source_bulge']=bb;part['source_vertex_index']=i
+                parts.append(part)
         elif kind in ('TEXT','MTEXT','DIMENSION'):
             raise ValueError(
                 f'LTA-012 editable text A mode pending: visible DXF {kind} '
@@ -452,7 +458,25 @@ def dxf_extract(source):
             continue
         else:
             raise ValueError(f'unsupported DXF entity {kind} on layer {layer}')
-        loop(parts,layer,color,index)
+        source_handle=str(ent.dxf.get('handle',''))
+        for part_index,part in enumerate(parts):
+            part['source_entity_handle']=source_handle
+            part['source_entity_type']=kind
+            part['source_entity_segment_index']=part_index
+            source_geometry={'source_segment_type':part.get('type'),
+                             'p':[list(point) for point in part.get('p',[])]}
+            for key in ('center','rx','ry','rotation_rad','start_rad','sweep_rad',
+                        'source_bulge','source_vertex_index'):
+                if key in part:
+                    value=part[key]
+                    source_geometry[key]=list(value) if isinstance(value,(list,tuple)) else value
+            part['source_geometry']=source_geometry
+            if part.get('type')=='elliptical_arc':
+                rx=float(part.get('rx',0.0));ry=float(part.get('ry',0.0))
+                if rx>0.0 and ry>0.0 and abs(rx-ry)<=max(1.0e-10,max(rx,ry)*1.0e-10):
+                    part['type']='circular_arc'
+                    source_geometry['semantic_type']='circular_arc'
+        loop(parts,layer,color,index,source_handle,kind)
     if not strokes:raise ValueError('DXF has no supported geometric vector paths')
     xmin=min(p[0] for p in bounds);xmax=max(p[0] for p in bounds)
     ymin=min(p[1] for p in bounds);ymax=max(p[1] for p in bounds)
@@ -468,7 +492,8 @@ def dxf_extract(source):
             'suggested_page_width_mm':w*factor if factor else None,
             'skipped_fill_only_paths':0,'selected_pages':[1],
             'ignored_non_curve_entities':ignored_non_curve,'ignored_hidden_entities':hidden_counts,
-            'dxf_insunits':unit,'dxf_original_bounds':[xmin,ymin,xmax,ymax]}
+            'dxf_insunits':unit,'dxf_original_bounds':[xmin,ymin,xmax,ymax],
+            'dxf_entity_semantics_preserved':True,'dxf_supported_entity_types':['LINE','ARC','CIRCLE','LWPOLYLINE']}
 
 def page_list(txt,limit):
     # Validate a range BEFORE expanding it; a hostile 1-999999999 would

@@ -3,7 +3,7 @@ from pathlib import Path
 import fitz
 
 ROOT=Path(__file__).resolve().parents[1]
-PYEX=ROOT/'lines_to_arcs_3_vectorp1_round3_geom_test/tools/pdf_vector_extract.py'
+PYEX=ROOT/'r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/tools/pdf_vector_extract.py'
 
 class PDFExtractionTests(unittest.TestCase):
     def test_known_circle_and_line(self):

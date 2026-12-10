@@ -79,7 +79,7 @@ class R83RegressionsTest < Minitest::Test
     result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
     assert result[:accepted], result.inspect
     assert_equal :arc, result[:model_type]
-    assert_equal :equal_chord_perpendicular_bisectors, result[:algorithm]
+    assert_equal :equal_chord_bidirectional_perpendicular_bisectors, result[:algorithm]
     assert_operator result[:max_error], :<=, 0.10
     assert_equal points.length, result[:source_point_count]
   end
@@ -132,11 +132,17 @@ class R83RegressionsTest < Minitest::Test
     assert_nil LinesToArcs3::EqualChordArcFit.fit(line, tolerance_mm: 0.10)
   end
 
-  def test_equal_chord_fast_path_accepts_small_3d_noise_only_when_certified
-    points = equal_chord_arc(radius: 1000.0, segments: 32, tilt: 0.25, noise: 0.0005)
-    result = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
-    assert result && result[:accepted], result.inspect
+  def test_equal_chord_fast_path_declines_noisy_case_and_hybrid_fallback_certifies
+    points = equal_chord_arc(radius: 1000.0, segments: 64, tilt: 0.25, noise: 0.0005)
+    fast_path = LinesToArcs3::EqualChordArcFit.fit(points, tolerance_mm: 0.10)
+    assert_nil fast_path, 'ill-conditioned local center consensus must fall through to the general fitter'
+
+    result = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(points)
+    assert result[:accepted], result.inspect
+    assert_equal :arc, result[:model_type]
+    assert_equal :multi_seed_strict_endpoint_1d, result[:algorithm]
     assert_operator result[:max_error], :<=, 0.10
+    assert result[:source_fit_certificate][:certified]
   end
 
   def test_exact_crossing_at_two_internal_polyline_vertices_is_not_lost_or_duplicated
@@ -181,6 +187,84 @@ class R83RegressionsTest < Minitest::Test
     result = LinesToArcs3::TopologyReview.analyze(records)
     assert_equal 1, result[:issues].length
     assert_equal :aligned_endpoints_not_welded, result[:issues].first[:type]
+  end
+
+  def test_multiple_approved_junctions_on_one_source_stroke_build_one_graph
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
+               record([[5.0, -10.0, 0.0], [5.0, 10.0, 0.0]])]
+    issues = [
+      { id: 'J1001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J1002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    plan = LinesToArcs3::R83NativeTopology.prepare_batch(records, issues)
+    assert_equal 'lta-r83-native-topology-batch-v1', plan[:schema]
+    assert_equal [0, 1, 2], plan[:connected_source_indices]
+    assert_equal 2, plan[:junctions].length
+    assert_equal [4, 4], plan[:junctions].map { |junction| junction[:expected_degree] }
+    assert_equal 7, plan[:expected_edge_count]
+    assert_equal 3, plan[:edges].count { |edge| edge[:stroke] == 0 }
+  end
+
+  def test_batch_graph_refuses_coincident_independent_junctions
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[0.0, -10.0, 0.0], [0.0, 10.0, 0.0]]),
+               record([[0.0, -20.0, 0.0], [0.0, 20.0, 0.0]])]
+    issues = [
+      { id: 'J2001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J2002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    error = assert_raises(ArgumentError) do
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues)
+    end
+    assert_match(/coincide/, error.message)
+  end
+
+  def test_batch_graph_refuses_unreviewed_contact_between_included_strokes
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
+               record([[-10.0, 5.0, 0.0], [10.0, -5.0, 0.0]])]
+    issues = [
+      { id: 'J4001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J4002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    unreviewed = [
+      { id: 'J4003', type: :crossing, stroke_a: 1, stroke_b: 2,
+        segment_a: 0, segment_b: 0 }
+    ]
+    error = assert_raises(ArgumentError) do
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues, other_issues: unreviewed)
+    end
+    assert_match(/unreviewed contact J4003/, error.message)
+  end
+
+  def test_batch_graph_honors_explicit_keep_separate_contact_between_included_strokes
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]]),
+               record([[-10.0, 5.0, 0.0], [10.0, -5.0, 0.0]])]
+    issues = [
+      { id: 'J4001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J4002', type: :crossing, stroke_a: 0, stroke_b: 2, segment_a: 0, segment_b: 0 }
+    ]
+    reviewed_separate = [
+      { id: 'J4003', type: :crossing, stroke_a: 1, stroke_b: 2,
+        segment_a: 0, segment_b: 0, decision: :keep_separate }
+    ]
+    plan = LinesToArcs3::R83NativeTopology.prepare_batch(records, issues, other_issues: reviewed_separate)
+    assert_equal ['J4001', 'J4002'], plan[:issue_ids]
+    assert_equal [0, 1, 2], plan[:connected_source_indices]
+  end
+
+  def test_batch_graph_refuses_two_contacts_between_same_stroke_pair
+    records = [record([[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+               record([[-5.0, -10.0, 0.0], [-5.0, 10.0, 0.0]])]
+    issues = [
+      { id: 'J3001', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 },
+      { id: 'J3002', type: :crossing, stroke_a: 0, stroke_b: 1, segment_a: 0, segment_b: 0 }
+    ]
+    assert_raises(ArgumentError) do
+      LinesToArcs3::R83NativeTopology.prepare_batch(records, issues)
+    end
   end
 
   def test_native_vertex_plan_refuses_total_source_error_over_budget

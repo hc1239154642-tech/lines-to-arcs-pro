@@ -81,8 +81,55 @@ module LinesToArcs3
         vertices = vertices_seen.keys
         degrees = vertices.to_h { |vertex| [vertex, adjacency[vertex].length] }
         if degrees.values.any? { |degree| degree > 2 }
-          output << { accepted: false, reason: :branch_topology, entities: entities,
-                      source_edges: edge_set, transform: world_transform, path: path }
+          diagnostics = branch_diagnostics(edge_set, adjacency, world_transform)
+          cycle = simple_cycle_core(edge_set, adjacency)
+          unless cycle
+            output << { accepted: false, reason: :branch_topology, entities: entities,
+                        source_edges: edge_set, transform: world_transform, path: path,
+                        diagnostic_detail: diagnostics[:detail], diagnostic_points: diagnostics[:points] }
+            next
+          end
+          # Recover only a simple residual cycle from a branch component.
+          # Its source graph is copied to a detached Group, never rewired in place.
+          cycle_edges, cycle_adjacency = cycle
+          branch_edges = edge_set.reject { |edge| cycle_edges.key?(edge) }
+          cycle_start = cycle_edges.keys.first.start
+          ordered_vertices, ordered_edges = order_chain(cycle_start, cycle_edges.keys, cycle_adjacency, true)
+          unless ordered_edges.length == cycle_edges.length
+            output << { accepted: false, reason: :chain_order_failed, entities: entities,
+                        source_edges: edge_set, transform: world_transform, path: path,
+                        diagnostic_detail: diagnostics[:detail], diagnostic_points: diagnostics[:points] }
+            next
+          end
+          if (reason = curve_protection_reason(ordered_edges))
+            output << { accepted: false, reason: reason, entities: entities,
+                        source_edges: ordered_edges, transform: world_transform, path: path,
+                        diagnostic_detail: diagnostics[:detail], diagnostic_points: diagnostics[:points] }
+            next
+          end
+          face_diagnostics = face_boundary_diagnostics(ordered_edges, world_transform)
+          junction_vertices = ordered_vertices.select do |vertex|
+            vertex.respond_to?(:edges) && vertex.edges.any? { |edge| !cycle_edges.key?(edge) }
+          end
+          copy_reasons = [:branch_topology]
+          copy_reasons << :face_boundary_protected unless face_diagnostics[:details].empty?
+          copy_reasons << :unselected_junction_protected unless junction_vertices.empty?
+          points = ordered_vertices.map { |vertex| world_point_mm(vertex.position, world_transform) }
+          points << points.first.dup if points.last != points.first
+          details = [diagnostics[:detail], face_diagnostics[:detail]].compact.reject(&:empty?)
+          details << "闭合环接点 #{junction_vertices.map { |v| entity_id(v) }.join(', ')}" unless junction_vertices.empty?
+          diagnostic_points = (diagnostics[:points] + face_diagnostics[:points] +
+            junction_vertices.map { |v| world_point_mm(v.position, world_transform) }).uniq
+          output << { accepted: true, topology: :closed, copy_only: true,
+                      copy_only_reasons: copy_reasons, entities: entities,
+                      source_edges: ordered_edges, points: points,
+                      transform: world_transform, path: path,
+                      diagnostic_detail: details.join('；'), diagnostic_points: diagnostic_points }
+          unless branch_edges.empty?
+            output << { accepted: false, reason: :branch_topology, entities: entities,
+                        source_edges: branch_edges, transform: world_transform, path: path,
+                        diagnostic_detail: diagnostics[:detail], diagnostic_points: diagnostics[:points] }
+          end
           next
         end
         endpoints = vertices.select { |vertex| degrees[vertex] == 1 }
@@ -99,35 +146,103 @@ module LinesToArcs3
                       source_edges: edge_set, transform: world_transform, path: path }
           next
         end
-        if edge_set.any? { |edge| edge.respond_to?(:faces) && !edge.faces.empty? }
-          output << { accepted: false, reason: :face_boundary_protected, entities: entities,
-                      source_edges: edge_set, transform: world_transform, path: path }
-          next
-        end
         if (reason = curve_protection_reason(edge_set))
           output << { accepted: false, reason: reason, entities: entities,
                       source_edges: edge_set, transform: world_transform, path: path }
           next
         end
-        # A selected chain may look unbranched even though an unselected Edge is
-        # attached to one of its interior vertices. Replacing such a chain
-        # would silently disconnect that adjacent geometry.
+        # Face boundaries and junctions stay protected from replacement. They
+        # can be fitted only as a detached copy in a new Group.
+        face_diagnostics = face_boundary_diagnostics(edge_set, world_transform)
+        copy_reasons = []
+        copy_reasons << :face_boundary_protected unless face_diagnostics[:details].empty?
         interior_vertices = closed ? ordered_vertices : ordered_vertices[1...-1]
         selected_component = edge_set.to_h { |edge| [edge, true] }
-        if interior_vertices.any? do |vertex|
-             vertex.respond_to?(:edges) && vertex.edges.any? { |e| !selected_component.key?(e) }
-           end
-          output << { accepted: false, reason: :unselected_junction_protected, entities: entities,
-                      source_edges: edge_set, transform: world_transform, path: path }
-          next
+        junction_vertices = interior_vertices.select do |vertex|
+          vertex.respond_to?(:edges) && vertex.edges.any? { |edge| !selected_component.key?(edge) }
         end
+        copy_reasons << :unselected_junction_protected unless junction_vertices.empty?
         points = ordered_vertices.map { |vertex| world_point_mm(vertex.position, world_transform) }
         points << points.first.dup if closed && points.last != points.first
+        details = [face_diagnostics[:detail]].compact.reject(&:empty?)
+        details << "未选中连接顶点 #{junction_vertices.map { |v| entity_id(v) }.join(', ')}" unless junction_vertices.empty?
+        diagnostic_points = (face_diagnostics[:points] +
+          junction_vertices.map { |v| world_point_mm(v.position, world_transform) }).uniq
         output << { accepted: true, topology: closed ? :closed : :open,
+                    copy_only: !copy_reasons.empty?, copy_only_reasons: copy_reasons,
                     entities: entities, source_edges: ordered_edges, points: points,
-                    transform: world_transform, path: path }
+                    transform: world_transform, path: path,
+                    diagnostic_detail: details.join('；'), diagnostic_points: diagnostic_points }
       end
       output
+    end
+
+    def entity_id(entity)
+      entity.respond_to?(:persistent_id) && entity.persistent_id ? entity.persistent_id : entity.object_id
+    end
+
+    # Iterative leaf peeling isolates a single simple cycle from tree-like spurs.
+    # Multi-cycle cores with branch vertices remain protected and are not guessed.
+    def simple_cycle_core(edges, adjacency)
+      remaining = edges.to_h { |edge| [edge, true] }
+      degree = adjacency.to_h { |vertex, incident| [vertex, incident.count { |edge| remaining.key?(edge) }] }
+      queue = degree.select { |_vertex, value| value < 2 }.keys
+      cursor = 0
+      while cursor < queue.length
+        vertex = queue[cursor]
+        cursor += 1
+        next if degree[vertex] >= 2
+        adjacency[vertex].each do |edge|
+          next unless remaining.delete(edge)
+          other = edge.start.equal?(vertex) ? edge.end : edge.start
+          degree[other] -= 1
+          queue << other if degree[other] < 2
+        end
+        degree[vertex] = 0
+      end
+      return nil if remaining.empty?
+      core_adjacency = Hash.new { |hash, key| hash[key] = [] }
+      remaining.each_key do |edge|
+        core_adjacency[edge.start] << edge
+        core_adjacency[edge.end] << edge
+      end
+      return nil unless core_adjacency.values.all? { |incident| incident.length == 2 }
+      visited = {}
+      stack = [remaining.keys.first]
+      until stack.empty?
+        edge = stack.pop
+        next if visited[edge]
+        visited[edge] = true
+        [edge.start, edge.end].each do |vertex|
+          core_adjacency[vertex].each { |neighbor| stack << neighbor unless visited[neighbor] }
+        end
+      end
+      return nil unless visited.length == remaining.length
+      [remaining, core_adjacency]
+    end
+
+    def branch_diagnostics(edges, adjacency, transform)
+      vertices = edges.flat_map { |edge| [edge.start, edge.end] }.uniq
+      branches = vertices.select { |vertex| adjacency[vertex].length > 2 }
+      rows = branches.map do |vertex|
+        incident = adjacency[vertex].map do |edge|
+          "#{entity_id(edge)}(#{entity_id(edge.start)}-#{entity_id(edge.end)})"
+        end.sort
+        "分支顶点##{entity_id(vertex)} 坐标=#{world_point_mm(vertex.position, transform).map { |v| v.round(6) }.join(',')} 度数=#{adjacency[vertex].length} 关联边=#{incident.join(',')}"
+      end
+      { vertices: branches, detail: rows.join('；'),
+        points: branches.map { |vertex| world_point_mm(vertex.position, transform) } }
+    end
+
+    def face_boundary_diagnostics(edges, transform)
+      affected = edges.select { |edge| edge.respond_to?(:faces) && !edge.faces.empty? }
+      details = affected.map do |edge|
+        face_ids = edge.faces.map { |face| entity_id(face) }.sort
+        "边##{entity_id(edge)}(#{entity_id(edge.start)}-#{entity_id(edge.end)}) 关联面=#{face_ids.join(',')}"
+      end
+      points = affected.flat_map { |edge| [edge.start, edge.end] }.uniq
+        .map { |vertex| world_point_mm(vertex.position, transform) }
+      { edges: affected, details: details, detail: details.join('；'), points: points }
     end
 
     def curve_protection_reason(edges)

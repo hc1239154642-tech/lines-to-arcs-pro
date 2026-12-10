@@ -7,6 +7,7 @@ require 'json'
 require_relative '../lib/lines_to_arcs3/curve_sampler'
 require_relative 'geometry_integrity'
 require_relative 'sketchup_collector'
+require_relative '../lib/lines_to_arcs3/batch_output_safety'
 
 module LinesToArcs3
   module SketchUpBuilder
@@ -148,6 +149,25 @@ module LinesToArcs3
       end
     end
 
+    # Return one output Edge group per native fit child so DXF source
+    # segments can be mapped to the exact line or ArcCurve component that
+    # represents them. The ordinary create API remains unchanged.
+    def create_with_segment_outputs(entities,result,tolerance_mm:PrecisionStandard::LIMIT_MM,
+                                    transform:nil)
+      raise ArgumentError,'fit result was not accepted' unless result && result[:accepted]
+      preflight_total_budget!(result,tolerance_mm:tolerance_mm)
+      transform ||= Geom::Transformation.new
+      parts=result[:model_type]==:composite ? Array(result[:segments]) : [result]
+      raise 'native composite has no child segments' if parts.empty?
+      parts.map do |part|
+        edges=create(entities,part,tolerance_mm:tolerance_mm,transform:transform,
+                     budget_prechecked:true)
+        raise 'native fit child produced no valid output Edges' unless
+          edges.is_a?(Array) && !edges.empty? && edges.all?(&:valid?)
+        {fit:part,edges:edges}
+      end
+    end
+
     # Selected interior vertices must not carry edges outside the replacement
     # set. Otherwise the converted curve could disconnect a neighboring branch.
     def assert_source_topology_safe!(source_edges)
@@ -276,7 +296,7 @@ module LinesToArcs3
       true
     end
 
-    def assert_mutation_context_safe!(entities)
+    def assert_mutation_context_safe!(entities,path: [])
       owner = entities.parent
       if owner.respond_to?(:live_component?) && owner.live_component?
         raise 'live component definitions are protected from direct geometry replacement'
@@ -288,6 +308,27 @@ module LinesToArcs3
         used_instances = owner.count_used_instances
         if used_instances && used_instances > 1
           raise "shared component definition is protected (used instances: #{used_instances}); make the instance unique first"
+        end
+      end
+      # A nested Group may be owned by a Group object even though it lives
+      # inside a shared ComponentDefinition. Check every ComponentInstance
+      # along the selected/active path, not only Entities#parent.
+      if defined?(Sketchup::ComponentInstance)
+        Array(path).each do |instance|
+          next unless instance.is_a?(Sketchup::ComponentInstance)
+          definition=instance.definition
+          if definition.respond_to?(:live_component?) && definition.live_component?
+            raise 'live component definitions are protected from nested Group recovery'
+          end
+          if definition.respond_to?(:procedural?) && definition.procedural?
+            raise 'procedural component definitions are protected from nested Group recovery'
+          end
+          if definition.respond_to?(:count_used_instances)
+            used=definition.count_used_instances
+            if used && used>1
+              raise "nested shared component definition is protected (used instances: #{used}); make the instance unique first"
+            end
+          end
         end
       end
       true
@@ -348,6 +389,7 @@ module LinesToArcs3
         raise 'unaccepted candidate' unless result[:accepted]
         preflight_total_budget!(result, tolerance_mm: tolerance_mm)
         raise 'invalid or empty source edges' if edges.empty? || !edges.all?(&:valid?)
+        assert_mutation_context_safe!(entities,path:record[:path])
         raise 'face boundary conversion is protected' if edges.any? { |e| !e.faces.empty? }
         raise 'source edges belong to a different target context' unless edges.all? { |e| e.parent == entities.parent }
         assert_single_chain_connected!(edges)
@@ -422,6 +464,7 @@ module LinesToArcs3
             created_seen[key] = true
           end
           apply_attributes(new_edges, snapshots[index])
+          apply_source_provenance(new_edges, record, snapshots[index])
           fit = record.fetch(:fit)
           budget = PrecisionStandard.assess({source: 0.0, discretization: 0.0,
             fitting: PrecisionStandard.fitting_bound_mm(fit), topology: 0.0})
@@ -432,6 +475,7 @@ module LinesToArcs3
           end
           created.concat(new_edges)
           created_by_entities[record[:entities]].concat(new_edges)
+          yield(index + 1) if block_given?
         end
         raise 'a generated Edge was invalidated by another candidate' unless created.all?(&:valid?)
         untouched.each_value { |before| assert_no_collateral_edge_mutation!(before, created) }
@@ -443,6 +487,123 @@ module LinesToArcs3
         verify_edit_context!(model, context)
         raise 'SketchUp failed to commit the operation' unless model.commit_operation
         created
+      rescue StandardError
+        model.abort_operation
+        raise
+      end
+    end
+
+    # Every accepted conversion batch is written into exactly one output Group.
+    # This is non-destructive for all inputs (not only Face boundaries): source
+    # Edges/Faces/components remain untouched, while every fit writes directly
+    # into this Group's Entities. No per-chain or per-curve child Groups are made.
+    def copy_batch_transactionally(model, records, tolerance_mm: PrecisionStandard::LIMIT_MM,
+                                    expected_integrity: nil)
+      raise 'empty copy batch' if records.nil? || records.empty?
+      target_entities = model.active_entities
+      assert_mutation_context_safe!(target_entities, path: model.active_path || [])
+      target_transform = model.respond_to?(:edit_transform) ? model.edit_transform : Geom::Transformation.new
+      BatchOutputSafety.assert_separate_endpoints_safe!(records)
+      seen_sources = {}
+      error_bounds = []
+      snapshots = records.map do |record|
+        edges = record.fetch(:source_edges)
+        source_entities = record.fetch(:entities)
+        raise 'unaccepted single-group candidate' unless record.fetch(:fit)[:accepted]
+        raise 'invalid or empty copy-only source Edges' if edges.empty? || !edges.all?(&:valid?)
+        raise 'copy-only source Edge belongs to a different Entities context' unless edges.all? { |edge| edge.parent == source_entities.parent }
+        assert_single_chain_connected!(edges)
+        reason = SketchUpCollector.curve_protection_reason(edges)
+        raise reason.to_s if reason
+        error_bounds << preflight_total_budget!(record.fetch(:fit), tolerance_mm: tolerance_mm)
+        edges.each do |edge|
+          id = BatchOutputSafety.source_identity_key(edge, record)
+          raise 'duplicate source Edge in the same instance context among copy candidates' if seen_sources[id]
+          seen_sources[id] = true
+        end
+        snapshot = record[:source_vertex_positions]
+        if snapshot
+          raise 'copy source vertex snapshot mismatch' unless snapshot.length == record[:source_vertices].length
+          record[:source_vertices].each_with_index do |vertex, index|
+            raise 'copy source vertex invalidated' unless vertex.valid?
+            raise 'copy source geometry changed since preview' if vertex.position.distance(snapshot[index]) > 1.0e-7.mm
+          end
+        end
+        snapshot_attributes(edges)
+      end
+      expected_integrity&.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
+      result_metadata = BatchOutputSafety.build_metadata(model, records, target_transform,
+        tolerance_mm: tolerance_mm, error_bounds_mm: error_bounds)
+      duplicate_group = target_entities.grep(Sketchup::Group).find do |candidate|
+        candidate.get_attribute('LinesToArcs3 Result', 'input_fingerprint_sha256') ==
+          result_metadata[:input_fingerprint_sha256]
+      end
+      if duplicate_group
+        duplicate_id = GeometryIntegrity.identity(duplicate_group)
+        raise "检测到相同输入已经生成结果组（persistent_id=#{duplicate_id}）；未创建重复结果。"
+      end
+      context = capture_edit_context(model)
+      started = model.start_operation('线转弧 · 非破坏性曲线副本', true)
+      raise 'cannot begin non-destructive copy operation' unless started
+      begin
+        verify_edit_context!(model, context)
+        groups_before = target_entities.grep(Sketchup::Group).map { |item| GeometryIntegrity.identity(item) }
+        group = target_entities.add_group
+        raise 'could not create unified output Group' unless group && group.valid?
+        group.name = '线转弧 · 统一结果组'
+        group.set_attribute('LinesToArcs3 Output', 'schema', 'lta-r83-single-group-output-v1')
+        group.set_attribute('LinesToArcs3 Output', 'output_mode', 'single_group_non_destructive')
+        group.set_attribute('LinesToArcs3 Output', 'source_chain_count', records.length)
+        group.set_attribute('LinesToArcs3 Output', 'source_edge_count',
+                            records.sum { |record| record[:source_edges].length })
+        group.set_attribute('LinesToArcs3 Output', 'copy_only_reasons_json',
+          JSON.generate(records.flat_map { |record| Array(record[:copy_only_reasons]) }.uniq))
+        result_metadata.each { |key, value| group.set_attribute('LinesToArcs3 Result', key.to_s, value) }
+        group.set_attribute('LinesToArcs3 Result', 'result_group_persistent_id',
+                            GeometryIntegrity.identity(group))
+        created = []
+        created_by_chain = []
+        records.each_with_index do |record, index|
+          new_edges = create(group.entities, record.fetch(:fit),
+            tolerance_mm: tolerance_mm, transform: target_transform, budget_prechecked: true)
+          raise 'copy output invalid or missing' if new_edges.nil? || new_edges.empty? || !new_edges.all?(&:valid?)
+          apply_attributes(new_edges, snapshots[index])
+          apply_source_provenance(new_edges, record, snapshots[index])
+          fit = record.fetch(:fit)
+          budget = PrecisionStandard.assess({source: 0.0, discretization: 0.0,
+            fitting: PrecisionStandard.fitting_bound_mm(fit), topology: 0.0})
+          new_edges.each do |edge|
+            edge.set_attribute('LinesToArcs3 Precision', 'pipeline_budget_json', JSON.generate(budget))
+            edge.set_attribute('LinesToArcs3 Precision', 'conversion_limit_mm', tolerance_mm)
+            edge.set_attribute('LinesToArcs3 Precision', 'approximate', tolerance_mm > PrecisionStandard::LIMIT_MM)
+            edge.set_attribute('LinesToArcs3 Output', 'single_group_output', true)
+            edge.set_attribute('LinesToArcs3 Output', 'source_unchanged', true)
+          end
+          created.concat(new_edges)
+          created_by_chain << new_edges
+          yield(index + 1) if block_given?
+          if ENV['LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT'].to_s == '1'
+            raise 'injected copy-only failure after output creation'
+          end
+        end
+        raise 'unified output Edge invalidated during batch creation' unless created.all?(&:valid?)
+        BatchOutputSafety.assert_output_separate_vertex_identity!(created_by_chain)
+        raise 'created Edge escaped the unified output Group' unless
+          created.all? { |edge| edge.parent == group.entities.parent }
+        raise 'unified output Group contains nested Groups' unless group.entities.grep(Sketchup::Group).empty?
+        raise 'unified output Group contains nested Components' unless group.entities.grep(Sketchup::ComponentInstance).empty?
+        new_groups = target_entities.grep(Sketchup::Group).reject do |item|
+          groups_before.include?(GeometryIntegrity.identity(item))
+        end
+        raise 'conversion created more than one output Group' unless new_groups.length == 1 && new_groups.first.equal?(group)
+        group.set_attribute('LinesToArcs3 Output', 'output_edge_count', created.length)
+        expected_integrity&.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
+        records.each do |record|
+          raise 'copy-only source Edge was modified or invalidated' unless record[:source_edges].all?(&:valid?)
+        end
+        verify_edit_context!(model, context)
+        raise 'SketchUp failed to commit the copy-only operation' unless model.commit_operation
+        { group: group, edges: created }
       rescue StandardError
         model.abort_operation
         raise
@@ -562,6 +723,7 @@ module LinesToArcs3
           end
         end
         {
+          persistent_id: (edge.persistent_id if edge.respond_to?(:persistent_id)),
           midpoint: Geom::Point3d.new((edge.start.position.x + edge.end.position.x) * 0.5,
                                      (edge.start.position.y + edge.end.position.y) * 0.5,
                                      (edge.start.position.z + edge.end.position.z) * 0.5),
@@ -577,6 +739,163 @@ module LinesToArcs3
           dictionaries: dictionaries
         }
       end
+    end
+
+    # Persist a trace from each reconstructed Edge to the deleted source
+    # Edge IDs and the selected Group/Component instance path. The nearest
+    # midpoint is only a per-output-edge hint; the complete source ID set is
+    # retained so it is never mistaken for a one-to-one geometric mapping.
+    def apply_source_provenance(created_edges, record, snapshots)
+      source_ids=snapshots.filter_map { |item| item[:persistent_id] }
+                           .map { |value| Integer(value) }.uniq.sort
+      path_ids=Array(record[:path]).filter_map do |entity|
+        entity.persistent_id if entity.respond_to?(:persistent_id)
+      end.map { |value| Integer(value) }
+      transform=record[:transform]
+      transform_values=transform.respond_to?(:to_a) ? transform.to_a.map(&:to_f) : nil
+
+      refs_by_key={}
+      imported_ids_by_key=Hash.new { |hash,key| hash[key]=[] }
+      handle_imported=Hash.new { |hash,key| hash[key]=[] }
+      document_handle_imported=Hash.new { |hash,key| hash[key]=[] }
+      handles=[]
+      types=[]
+      source_documents=[]
+      upstream_schemas=[]
+      snapshots.each do |snapshot|
+        dictionaries=snapshot[:dictionaries] || {}
+        upstream=dictionaries['LinesToArcs3 Provenance'] || {}
+        upstream_schemas << upstream['schema'].to_s unless upstream['schema'].to_s.empty?
+        source_documents << upstream['source_document_sha256'].to_s unless upstream['source_document_sha256'].to_s.empty?
+        raw_handles=upstream['source_entity_handles_json']
+        raw_types=upstream['source_entity_types_json']
+        raw_refs=upstream['source_entity_segments_json']
+        entity_handles=raw_handles.nil? || raw_handles.to_s.empty? ? [] : JSON.parse(raw_handles.to_s)
+        entity_types=raw_types.nil? || raw_types.to_s.empty? ? [] : JSON.parse(raw_types.to_s)
+        entity_refs=raw_refs.nil? || raw_refs.to_s.empty? ? [] : JSON.parse(raw_refs.to_s)
+        raise 'upstream DXF source handles are malformed' unless entity_handles.is_a?(Array)
+        raise 'upstream DXF source types are malformed' unless entity_types.is_a?(Array)
+        raise 'upstream DXF source segment references are malformed' unless entity_refs.is_a?(Array)
+        handles.concat(entity_handles.map(&:to_s))
+        types.concat(entity_types.map(&:to_s))
+        source_edge_id=snapshot[:persistent_id]
+        if source_edge_id
+          source_edge_id=Integer(source_edge_id)
+          document_sha_top=upstream['source_document_sha256'].to_s
+          entity_handles.each do |entity_handle|
+            raw_handle=entity_handle.to_s
+            handle_imported[raw_handle] << source_edge_id unless raw_handle.empty?
+            scoped_key=document_sha_top.empty? ? raw_handle : "#{document_sha_top}:#{raw_handle}"
+            document_handle_imported[scoped_key] << source_edge_id unless raw_handle.empty?
+          end
+        end
+        entity_refs.each do |ref|
+          raise 'upstream DXF source segment reference is malformed' unless ref.is_a?(Hash)
+          handle=(ref['source_entity_handle'] || '').to_s
+          type=(ref['source_entity_type'] || '').to_s
+          index=Integer(ref['source_entity_segment_index'])
+          document_sha=(ref['source_document_sha256'] || '').to_s
+          source_documents << document_sha unless document_sha.empty?
+          geometry=ref['source_geometry']
+          raise 'upstream DXF source segment identity is incomplete' if handle.empty? || type.empty? || index.negative? || !geometry.is_a?(Hash)
+          raise 'upstream DXF source document SHA-256 is invalid' if !document_sha.empty? && !document_sha.match?(/\A[0-9a-f]{64}\z/)
+          source_edge_id=snapshot[:persistent_id]
+          raise 'cannot bridge DXF provenance without source Edge persistent_id' unless source_edge_id
+          key=[document_sha,handle,type,index]
+          geometry_json=JSON.generate(geometry)
+          current=refs_by_key[key]
+          if current
+            raise 'conflicting upstream DXF geometry for one source segment identity' unless current[:geometry_json]==geometry_json
+          else
+            refs_by_key[key]={source_document_sha256:document_sha.empty? ? nil : document_sha,
+              source_entity_handle:handle,source_entity_type:type,
+              source_entity_segment_index:index,source_geometry:geometry,geometry_json:geometry_json}
+          end
+          imported_ids_by_key[key] << Integer(source_edge_id)
+          handle_imported[handle] << Integer(source_edge_id)
+          scoped_key=document_sha.empty? ? handle : "#{document_sha}:#{handle}"
+          document_handle_imported[scoped_key] << Integer(source_edge_id)
+          handles << handle
+          types << type
+        end
+      end
+      handles=handles.reject(&:empty?).uniq.sort
+      types=types.reject(&:empty?).uniq.sort
+      output_ids=created_edges.filter_map { |edge| edge.persistent_id if edge.respond_to?(:persistent_id) }
+                              .map { |value| Integer(value) }.uniq.sort
+      unless refs_by_key.empty?
+        raise 'cannot bridge DXF provenance without output Edge persistent_ids' unless output_ids.length==created_edges.length
+      end
+      segment_rows=refs_by_key.keys.sort.map do |key|
+        ref=refs_by_key.fetch(key)
+        {source_document_sha256:ref[:source_document_sha256],
+         source_entity_handle:ref[:source_entity_handle],
+         source_entity_type:ref[:source_entity_type],
+         source_entity_segment_index:ref[:source_entity_segment_index],
+         source_geometry:ref[:source_geometry],
+         imported_edge_persistent_ids:imported_ids_by_key[key].uniq.sort,
+         recovered_output_edge_persistent_ids:output_ids,
+         mapping_scope:'source_group_recovery_many_to_many'}
+      end
+      handle_imported.each_value(&:uniq!)
+      document_handle_imported.each_value(&:uniq!)
+      document_handle_output=document_handle_imported.keys.to_h { |key| [key,output_ids] }
+      handle_output=handles.to_h { |handle| [handle,output_ids] }
+      source_documents=source_documents.uniq.sort
+      dict='LinesToArcs3 Provenance'
+      created_edges.each do |edge|
+        midpoint=Geom::Point3d.new(
+          (edge.start.position.x+edge.end.position.x)*0.5,
+          (edge.start.position.y+edge.end.position.y)*0.5,
+          (edge.start.position.z+edge.end.position.z)*0.5)
+        nearest=snapshots.min_by { |item| item[:midpoint].distance(midpoint) }
+        prior_schema=edge.get_attribute(dict,'schema')
+        edge.set_attribute(dict,'upstream_schema',prior_schema) if prior_schema && prior_schema!='lta-r83-sketchup-provenance-v1'
+        edge.set_attribute(dict,'upstream_schemas_json',JSON.generate(upstream_schemas.uniq.sort)) unless upstream_schemas.empty?
+        edge.set_attribute(dict,'schema','lta-r83-sketchup-provenance-v1')
+        edge.set_attribute(dict,'source_edge_persistent_ids_json',JSON.generate(source_ids))
+        edge.set_attribute(dict,'source_edge_count',source_ids.length)
+        output_edge_id=edge.persistent_id if edge.respond_to?(:persistent_id)
+        edge.set_attribute(dict,'source_output_edge_persistent_id',Integer(output_edge_id)) if output_edge_id
+        edge.set_attribute(dict,'source_container_path_persistent_ids_json',JSON.generate(path_ids))
+        edge.set_attribute(dict,'source_entity_handles_json',JSON.generate(handles))
+        edge.set_attribute(dict,'source_entity_types_json',JSON.generate(types))
+        edge.set_attribute(dict,'source_entity_segments_json',JSON.generate(segment_rows.map do |item|
+          item.reject { |key,_value| [:imported_edge_persistent_ids,:recovered_output_edge_persistent_ids,:mapping_scope].include?(key) }
+        end))
+        edge.set_attribute(dict,'source_entity_segment_to_imported_edge_persistent_ids_json',JSON.generate(segment_rows))
+        edge.set_attribute(dict,'source_entity_segment_to_output_edge_persistent_ids_json',JSON.generate(segment_rows))
+        edge.set_attribute(dict,'source_entity_segment_mapping_scope','source_group_recovery_many_to_many') unless segment_rows.empty?
+        edge.set_attribute(dict,'source_handle_to_imported_edge_persistent_ids_json',JSON.generate(handle_imported)) unless handles.empty?
+        edge.set_attribute(dict,'source_handle_to_output_edge_persistent_ids_json',JSON.generate(handle_output)) unless handles.empty?
+        edge.set_attribute(dict,'source_document_handle_to_imported_edge_persistent_ids_json',JSON.generate(document_handle_imported)) unless document_handle_imported.empty?
+        edge.set_attribute(dict,'source_document_handle_to_output_edge_persistent_ids_json',JSON.generate(document_handle_output)) unless document_handle_output.empty?
+        edge.set_attribute(dict,'source_document_sha256s_json',JSON.generate(source_documents)) unless source_documents.empty?
+        edge.set_attribute(dict,'source_document_sha256',source_documents.first) if source_documents.length==1
+        edge.set_attribute(dict,'source_mapping_method',segment_rows.empty? ?
+          'nearest_source_edge_midpoint_hint' : 'source_group_recovery_many_to_many')
+        edge.set_attribute(dict,'nearest_source_edge_mapping_method','nearest_source_edge_midpoint_hint')
+        edge.set_attribute(dict,'source_geometry_kind',record.dig(:fit,:model_type).to_s)
+        edge.set_attribute(dict,'source_coordinate_frame','world_mm')
+        edge.set_attribute(dict,'source_transform_json',JSON.generate(transform_values)) if transform_values
+        if nearest && nearest[:persistent_id]
+          hint_id=Integer(nearest[:persistent_id])
+          edge.set_attribute(dict,'nearest_source_edge_persistent_id',hint_id)
+          edge.set_attribute(dict,'source_edge_persistent_id_hint',hint_id)
+        end
+        review_json=record[:topology_review_session_json]
+        if review_json
+          review_dict='LinesToArcs3 TopologyReview'
+          decisions_json=record[:topology_review_decisions_json] || '[]'
+          edge.set_attribute(review_dict,'schema','lta-r3-topology-review-v1')
+          edge.set_attribute(review_dict,'session_json',review_json)
+          edge.set_attribute(review_dict,'decisions_json',decisions_json)
+          raise 'topology review metadata readback mismatch' unless
+            edge.get_attribute(review_dict,'session_json')==review_json &&
+            edge.get_attribute(review_dict,'decisions_json')==decisions_json
+        end
+      end
+      true
     end
 
     def apply_attributes(created_edges, snapshots)

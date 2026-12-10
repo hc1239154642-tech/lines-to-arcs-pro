@@ -8,6 +8,7 @@ require_relative '../lib/lines_to_arcs3/failure_reducer'
 require_relative 'sketchup_collector'
 require_relative 'sketchup_builder'
 require_relative 'chinese'
+require_relative '../lib/lines_to_arcs3/topology_review_session'
 
 module LinesToArcs3
   class PreviewTool
@@ -16,10 +17,31 @@ module LinesToArcs3
 
     def initialize(model, candidates, skipped, tolerance_mm, initial_selection: nil)
       @model, @candidates, @skipped, @tolerance_mm = model, candidates, skipped, tolerance_mm
+      @single_group_output = !candidates.empty?
       @finished = false
+      @focusable_chains = (candidates + skipped).select do |record|
+        points = record[:points]
+        next true if Array(record[:source_edges]).any?
+        points.is_a?(Array) && points.length >= 2 && points.all? do |coords|
+          coords.is_a?(Array) && coords.length == 3 && coords.all? { |value| value.is_a?(Numeric) && value.finite? }
+        end
+      end.sort_by { |record| record.fetch(:preview_chain_index, 0) }
+      @focused_chain_index = -1
       @active_path = (model.active_path || []).dup
-      @selected_edges = (initial_selection || candidates.flat_map { |c| c[:source_edges] }).uniq
-      @selected_edge_ids = @selected_edges.map { |e| GeometryIntegrity.identity(e) }.sort
+      @selection_entities = (initial_selection || candidates.flat_map { |c| c[:source_edges] }).uniq
+      @group_recovery = @selection_entities.any? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
+      @topology_session_records = candidates.map do |candidate|
+        candidate.merge(source_edges:candidate[:source_edges])
+      end
+      @topology_session = TopologyReviewSession.capture(@topology_session_records,
+        source:@group_recovery ? :imported_group_recovery : :selected_edge_recovery)
+      unless candidates.empty? || (@topology_session[:complete] && [:reviewed,:reviewed_3d].include?(@topology_session[:status]))
+        raise "topology review blocked: #{@topology_session[:detail] || @topology_session[:status]}"
+      end
+      @topology_decisions={}
+      @topology_decision_history=[]
+      @topology_issue_cursor=1
+      @selected_edge_ids = @selection_entities.map { |entity| GeometryIntegrity.identity(entity) }.sort
       grouped = candidates.group_by { |c| c[:entities] }
       @integrity_snapshots = grouped.to_h do |entities, records|
         source = records.flat_map { |r| r[:source_edges] }.uniq
@@ -33,13 +55,137 @@ module LinesToArcs3
     end
 
     def mode_label
-      @tolerance_mm > PrecisionStandard::LIMIT_MM ? '近似转换（超出 0.10 mm 标准上限）' : '标准转换'
+      return '统一结果组转换' if @single_group_output
+      if @group_recovery
+        @tolerance_mm > PrecisionStandard::LIMIT_MM ? '已导入群组近似恢复' : '已导入群组曲线恢复'
+      else
+        @tolerance_mm > PrecisionStandard::LIMIT_MM ? '近似转换（超出 0.10 mm 标准上限）' : '标准转换'
+      end
     end
 
     def activate
       prepare_preview_visuals
-      Sketchup.status_text = "#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。红叉标记疑点。单击或按 Enter 确认，Esc 取消。"
+      refresh_topology_status
       @model.active_view.invalidate
+    end
+
+    def refresh_topology_status
+      issues=Array(@topology_session[:issues])
+      if issues.empty?
+        if @candidates.empty?
+          reasons = @skipped.group_by { |entry| entry[:reason] }
+            .map { |reason, entries| "#{Chinese.label(reason)}：#{entries.length}" }.join('，')
+          review_note = "没有可审查的拟合候选。#{reasons.empty? ? '' : "跳过原因：#{reasons}"}"
+        else
+          review_note=TopologyReviewSession.summary(@topology_session)
+        end
+      else
+        item=issues.fetch([@topology_issue_cursor-1,issues.length-1].min)
+        choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
+        location=item[:point_mm].is_a?(Array) ? " · #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')} mm" : ''
+        review_note="拓扑问题 #{@topology_issue_cursor}/#{issues.length} · #{Chinese.label(item[:type].to_sym)} · #{item[:issue_id]} · #{choice}#{location}"
+      end
+      focus_note = @focused_chain_label ? " · #{@focused_chain_label}" : ''
+      if @tolerance_panel
+        context = {chain: @focused_chain_label, topology: review_note}
+        @tolerance_panel[:dialog].execute_script("showContext(#{JSON.generate(context)})")
+      end
+      Sketchup.status_text="#{mode_label} · 可转换 #{@candidates.length} 条，跳过 #{@skipped.length} 条。#{review_note} · #{@tolerance_mm} mm#{focus_note} · Tab 下一条，S 容差滑杆，E 调整偏差，R 推荐偏差，D 查看拟合，N/P 切换问题，T 查看拓扑，K 保持分离，B 撤销决定，Enter/单击确认，Esc 取消。"
+    end
+
+    def inspect_topology_issues
+      issues=Array(@topology_session[:issues])
+      if issues.empty?
+        reasons = @skipped.first(24).map do |entry|
+          detail = entry[:diagnostic_detail] || entry[:detail]
+          "边链 #{entry.fetch(:preview_chain_index, '?')}：#{Chinese.label(entry[:reason])} · #{detail}"
+        end
+        return UI.messagebox([TopologyReviewSession.summary(@topology_session),
+          '当前没有可审查的拟合候选。', *reasons].compact.join("\n"))
+      end
+      details=issues.first(24).map do |item|
+        choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
+        point=item[:point_mm] ? "，位置 #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')}" : ''
+        related=Array(item[:related_segment_pairs])
+        segment_note=related.length>1 ? " · 关联线段组合 #{related.length} 组" : ''
+        "#{item[:issue_id]} · #{Chinese.label(item[:type].to_sym)} · 笔画 #{item[:stroke_a]+1}/#{item[:stroke_b]+1} · 线段 #{item[:segment_a]}/#{item[:segment_b]}#{segment_note}#{point} · #{choice}"
+      end
+      UI.messagebox("#{TopologyReviewSession.summary(@topology_session)}\n#{details.join("\n")}#{issues.length>24 ? "\n其余 #{issues.length-24} 项使用 N/P 逐项查看。" : ''}")
+    end
+
+    def keep_current_topology_issue_separate
+      issues=Array(@topology_session[:issues])
+      return false if issues.empty?
+      item=issues.fetch(@topology_issue_cursor-1)
+      id=item[:issue_id].to_s
+      @topology_decision_history << @topology_decisions.dup
+      @topology_decisions[id]='keep_separate'
+      sync_topology_session_decisions!
+      VectorDiagnostics.mark('topology_issue_decision',issue_id:id,decision:'keep_separate') if defined?(VectorDiagnostics)
+      true
+    end
+
+    def sync_topology_session_decisions!
+      source=@topology_session[:source] || :selected_edge_recovery
+      @topology_session=TopologyReviewSession.capture(@topology_session_records,source:source)
+      rows=@topology_decisions.map do |issue_id,decision|
+        {issue_id:issue_id,choice:decision}
+      end
+      @topology_session=TopologyReviewSession.apply_decisions(
+        @topology_session,rows,actor:'SketchUp user')
+    end
+
+    def undo_topology_issue_decision
+      return false if @topology_decision_history.empty?
+      @topology_decisions=@topology_decision_history.pop
+      sync_topology_session_decisions!
+      VectorDiagnostics.mark('topology_issue_decision_undo') if defined?(VectorDiagnostics)
+      true
+    end
+
+    def unresolved_topology_issues
+      Array(@topology_session[:issues]).reject do |item|
+        @topology_decisions[item[:issue_id].to_s]=='keep_separate'
+      end
+    end
+
+    def focus_next_chain(view)
+      return if @focusable_chains.empty?
+      @focused_chain_index = (@focused_chain_index + 1) % @focusable_chains.length
+      record = @focusable_chains.fetch(@focused_chain_index)
+      samples = record[:points]
+      @focused_chain_mode = samples && samples.length >= 2 ? GL_LINE_STRIP : GL_LINES
+      @focused_chain_points = if @focused_chain_mode == GL_LINE_STRIP
+        samples.map { |coords| point(coords) }
+      else
+        transform = record[:transform] || Geom::Transformation.new
+        record.fetch(:source_edges).select(&:valid?).flat_map do |edge|
+          [edge.start.position.transform(transform), edge.end.position.transform(transform)]
+        end
+      end
+      return if @focused_chain_points.empty?
+      bounds = Geom::BoundingBox.new
+      @focused_chain_points.each { |coords| bounds.add(coords) }
+      camera = view.camera
+      offset = bounds.center - camera.target
+      forward = camera.direction
+      depth = offset.dot(forward)
+      pan = Geom::Vector3d.new(offset.x - depth * forward.x,
+                               offset.y - depth * forward.y,
+                               offset.z - depth * forward.z)
+      camera.set(camera.eye + pan, camera.target + pan, camera.up)
+      view.camera = camera
+
+      candidate_index = @candidates.index(record)
+      status = if candidate_index
+        deferred = TopologyReviewSession.deferred_recovery_indices(
+          @topology_session_records, unresolved_topology_issues, tolerance_mm: @tolerance_mm)
+        deferred.include?(candidate_index) ? '等待拓扑审核' : '拟合通过'
+      else
+        "跳过：#{Chinese.label(record[:reason])}"
+      end
+      number = record.fetch(:preview_chain_index, @focused_chain_index + 1)
+      @focused_chain_label = "边链 #{number}（#{@focused_chain_index + 1}/#{@focusable_chains.length}）#{status}"
     end
 
     def draw(view)
@@ -49,9 +195,21 @@ module LinesToArcs3
       @preview_visuals.each do |points|
         view.draw(GL_LINE_STRIP, points) if points.length >= 2
       end
+      if @focused_chain_points
+        view.line_width = 5
+        view.drawing_color = Sketchup::Color.new(45, 155, 255)
+        view.draw(@focused_chain_mode, @focused_chain_points) if @focused_chain_points.length >= 2
+      end
       # This is a read-only diagnostic overlay; no model entities are added.
       unless @rejection_hotspots.empty?
         view.draw_points(@rejection_hotspots, 11, 4, Sketchup::Color.new(230, 52, 52))
+      end
+      issue=Array(@topology_session[:issues])[@topology_issue_cursor-1]
+      if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
+          issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
+        decision=@topology_decisions[issue[:issue_id].to_s]
+        color=decision=='keep_separate' ? Sketchup::Color.new(90,150,190) : Sketchup::Color.new(235,45,45)
+        view.draw_points([point(issue[:point_mm])],14,4,color)
       end
     end
 
@@ -60,6 +218,12 @@ module LinesToArcs3
       box = Geom::BoundingBox.new
       @preview_visuals.each { |points| points.each { |p| box.add(p) } }
       @rejection_hotspots.each { |p| box.add(p) }
+      @focused_chain_points&.each { |p| box.add(p) }
+      issue=Array(@topology_session[:issues])[@topology_issue_cursor-1]
+      if issue && issue[:point_mm].is_a?(Array) && issue[:point_mm].length==3 &&
+          issue[:point_mm].all? { |value| value.is_a?(Numeric) && value.finite? }
+        box.add(point(issue[:point_mm]))
+      end
       box
     end
 
@@ -76,31 +240,188 @@ module LinesToArcs3
         end
         raw.map { |v| point(v) }
       end
-      @rejection_hotspots = @skipped.filter_map do |entry|
-        index = entry[:diagnostic_index]
-        samples = entry[:points]
-        next unless index.is_a?(Integer) && samples.is_a?(Array) && index.between?(0, samples.length - 1)
-        coords = samples[index]
-        next unless coords.is_a?(Array) && coords.length == 3 && coords.all? { |n| n.is_a?(Numeric) && n.finite? }
-        point(coords)
-      end.first(MAX_HOTSPOTS)
+      diagnostic_coords = (@skipped + @candidates.select { |entry| entry[:copy_only] })
+        .flat_map do |entry|
+          coords = Array(entry[:diagnostic_points]).select do |value|
+            value.is_a?(Array) && value.length == 3 && value.all? { |n| n.is_a?(Numeric) && n.finite? }
+          end
+          index = entry[:diagnostic_index]
+          samples = entry[:points]
+          if index.is_a?(Integer) && samples.is_a?(Array) && index.between?(0, samples.length - 1)
+            coords << samples[index]
+          end
+          coords
+        end
+      @rejection_hotspots = diagnostic_coords.uniq.first(MAX_HOTSPOTS).map { |coords| point(coords) }
       true
+    end
+
+    def inspect_fits
+      deferred = TopologyReviewSession.deferred_recovery_indices(
+        @topology_session_records, unresolved_topology_issues, tolerance_mm: @tolerance_mm)
+      details = @candidates.each_with_index.map do |candidate, index|
+        status = deferred.include?(index) ? '拟合通过，等待拓扑审核' : '拟合通过'
+        status += ' · 输出到统一结果组'
+        detail = candidate[:diagnostic_detail]
+        format('边链 %d：%s，误差上界 %.6f mm%s', candidate.fetch(:preview_chain_index),
+               status, candidate.fetch(:preview_error_bound_mm), detail && !detail.empty? ? " · #{detail}" : '')
+      end
+      details.concat(@skipped.map do |entry|
+        reason = Chinese.label(entry[:reason])
+        detail = entry[:detail] || entry[:diagnostic_detail]
+        "边链 #{entry.fetch(:preview_chain_index)}：跳过 · #{[reason, detail].compact.join(' · ')}"
+      end)
+      bounds = @candidates.map { |candidate| candidate.fetch(:preview_error_bound_mm) }
+      average = bounds.empty? ? '无通过边链' : format('已通过边链的误差上界均值：%.6f mm', bounds.sum / bounds.length)
+      UI.messagebox("最大允许偏差：#{@tolerance_mm} mm\n#{average}\n#{details.join("\n")}")
+    end
+
+    def show_tolerance_panel
+      return @tolerance_panel[:dialog].bring_to_front if @tolerance_panel
+      dialog = UI::HtmlDialog.new(dialog_title: '线转弧 · 统一结果组预览', width: 560, height: 680,
+                                  style: UI::HtmlDialog::STYLE_DIALOG)
+      panel = {dialog: dialog, owner: self, pending: false}
+      @tolerance_panel = panel
+      dialog.add_action_callback('ready') do
+        panel[:owner].update_tolerance_panel
+        panel[:owner].refresh_topology_status
+      end
+      dialog.add_action_callback('action') do |_context, key|
+        owner = panel[:owner]
+        owner.onKeyDown(key, 1, 0, @model.active_view) if [9, 13, 27, 66, 68, 75, 78, 80, 82, 84].include?(key)
+      end
+      dialog.add_action_callback('pending') do |_context, revision|
+        panel[:pending] = revision
+        panel[:revision] = revision
+      end
+      dialog.add_action_callback('preview') do |_context, input, revision|
+        panel[:owner].apply_panel_tolerance(input, panel, revision)
+      end
+      dialog.set_on_closed do
+        panel[:pending] = false
+        panel[:owner].detach_tolerance_panel(panel)
+      end
+      dialog.set_file(File.join(__dir__, 'tolerance_preview.html'))
+      dialog.show
+    end
+
+    def detach_tolerance_panel(panel)
+      @tolerance_panel = nil if @tolerance_panel.equal?(panel)
+    end
+
+    def deactivate(_view)
+      panel = @tolerance_panel
+      panel[:dialog].close if panel && panel[:owner].equal?(self)
+    end
+
+    def update_tolerance_panel(error = nil, revision = nil)
+      return unless @tolerance_panel
+      data = {tolerance: @tolerance_mm, passed: @candidates.length, skipped: @skipped.length,
+              error: error, revision: revision || @tolerance_panel[:revision]}
+      @tolerance_panel[:dialog].execute_script("showPreview(#{JSON.generate(data)})")
+    end
+
+    def apply_panel_tolerance(input, panel, revision)
+      return if @finished || !@tolerance_panel.equal?(panel) || panel[:pending] != revision
+      tolerance = Float(input, exception: false)
+      raise ArgumentError, '请输入大于零的有限偏差。' unless tolerance&.finite? && tolerance.positive?
+      if tolerance != @tolerance_mm
+        raise '模型、编辑环境或选择已变化，请重新启动预览。' unless preview_context_current?
+        collected = SketchUpCollector.collect_selection(@selection_entities, model: @model)
+        candidates, skipped = Commands.fit_preview_candidates(@model, collected, tolerance)
+        tool = PreviewTool.new(@model, candidates, skipped, tolerance, initial_selection: @selection_entities)
+        install_preview(tool)
+      end
+      panel[:owner].update_tolerance_panel(nil, revision)
+    rescue StandardError => e
+      panel[:owner].update_tolerance_panel(Chinese.error(e), revision)
+    ensure
+      panel[:pending] = false if panel[:pending] == revision
+    end
+
+    def install_preview(tool)
+      panel = @tolerance_panel
+      tool.attach_tolerance_panel(panel) if panel
+      @model.select_tool(tool)
+      panel ? tool.update_tolerance_panel : tool.show_tolerance_panel
+    rescue StandardError
+      panel[:owner] = self if panel
+      raise
+    end
+
+    def attach_tolerance_panel(panel)
+      @tolerance_panel = panel
+      panel[:owner] = self
+    end
+
+    def preview_context_current?
+      Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path &&
+        @model.selection.to_a.map { |entity| GeometryIntegrity.identity(entity) }.sort == @selected_edge_ids
+    end
+
+    def repreview_with_tolerance(recommend: false)
+      return if @finished || (@tolerance_panel && @tolerance_panel[:pending])
+      label = recommend ? '推荐搜索的最大几何偏差（mm）' : '最大允许几何偏差（mm）'
+      tolerance = Commands.prompt_preview_tolerance(@tolerance_mm, label: label)
+      return unless tolerance && (recommend || tolerance != @tolerance_mm)
+      unless preview_context_current?
+        UI.messagebox('模型、编辑环境或选择已变化，请重新启动预览。')
+        return
+      end
+      if recommend
+        collected = SketchUpCollector.collect_selection(@selection_entities, model: @model)
+        return Commands.recommend_preview(@model, @selection_entities, collected, @tolerance_mm, tolerance) do |tool|
+          install_preview(tool)
+        end
+      end
+      command = @group_recovery ? :preview_imported_groups : :preview_selection
+      Commands.public_send(command, tolerance_mm: tolerance)
+    rescue StandardError => e
+      UI.messagebox("重新预览失败。 #{Chinese.error(e)}")
+      false
     end
 
     def onLButtonDown(_flags, _x, _y, _view)
       commit
     end
 
-    def onKeyDown(key, _repeat, _flags, _view)
-      if key == 13 || key == 10
+    def onKeyDown(key, _repeat, _flags, view)
+      return false if @finished
+      case key
+      when 9 # Tab
+        focus_next_chain(view)
+      when 83,115 # S: open the tolerance slider
+        show_tolerance_panel
+      when 69,101 # E: refit with a different tolerance
+        return true if repreview_with_tolerance
+      when 82,114 # R: recommend a tolerance within a user-provided ceiling
+        return true if repreview_with_tolerance(recommend: true)
+      when 68,100 # D: show fit results
+        inspect_fits
+      when 78,110 # N: next topology issue
+        count=Array(@topology_session[:issues]).length
+        @topology_issue_cursor=@topology_issue_cursor>=count ? 1 : @topology_issue_cursor+1 if count>0
+      when 80,112 # P: previous topology issue
+        count=Array(@topology_session[:issues]).length
+        @topology_issue_cursor=@topology_issue_cursor<=1 ? count : @topology_issue_cursor-1 if count>0
+      when 84,116 # T: inspect topology evidence
+        inspect_topology_issues
+      when 75,107 # K: keep current issue separate
+        if keep_current_topology_issue_separate
+          UI.messagebox('已记录保持分离；没有修改几何或创建连接。')
+        end
+      when 66,98 # B: undo last issue decision
+        undo_topology_issue_decision
+      when 13,10
         commit
-        true
-      elsif key == 27
+      when 27
         cancel
-        true
       else
-        false
+        return false
       end
+      refresh_topology_status
+      view.invalidate if view.respond_to?(:invalidate)
+      true
     end
 
     def onCancel(_reason, _view)
@@ -116,32 +437,74 @@ module LinesToArcs3
 
     def commit
       return if @finished
+      if @tolerance_panel && @tolerance_panel[:pending]
+        UI.messagebox('请等待滑杆的新预览完成，再确认转换。')
+        return false
+      end
+      if @candidates.empty?
+        reasons = @skipped.group_by { |entry| entry[:reason] }
+          .map { |reason, entries| "#{Chinese.label(reason)}：#{entries.length}" }.join('，')
+        UI.messagebox("当前没有可转换的边链。#{reasons.empty? ? '' : "跳过原因：#{reasons}"}\n拓扑保护不是拟合容差问题；按 Tab 聚焦跳过边链，按 D 查看拟合诊断，按 T 查看拓扑证据。")
+        return false
+      end
       unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path
         UI.messagebox('模型或编辑环境已变化，转换已取消。')
         return cancel
       end
       unless @model.selection.to_a.map { |e| GeometryIntegrity.identity(e) }.sort == @selected_edge_ids
-        UI.messagebox('预览后选区已变化，请重新执行「预览并转换」。')
+        command_name=@group_recovery ? '恢复已导入群组曲线' : '预览并转换'
+        UI.messagebox("预览后选区已变化，请重新执行「#{command_name}」。")
         return cancel
       end
       begin
+        TopologyReviewSession.verify!(@topology_session,@topology_session_records)
         @integrity_snapshots.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
       rescue StandardError => e
         UI.messagebox("预览后几何已变化，转换已取消。 #{Chinese.error(e)}")
         return cancel
       end
-      kinds = @candidates.group_by { |c| c[:fit][:model_type] }.map { |type, records| "#{Chinese.label(type)}：#{records.length}" }.join(', ')
-      projection_warnings = @candidates.filter_map { |c| c[:fit][:projection_diagnostic] }
+      unresolved = unresolved_topology_issues
+      deferred = TopologyReviewSession.deferred_recovery_indices(
+        @topology_session_records, unresolved, tolerance_mm: @tolerance_mm)
+      candidates = @candidates.each_with_index.filter_map { |record, index| record unless deferred.include?(index) }
+      if candidates.empty?
+        UI.messagebox("当前边链都涉及待审核拓扑或与其相邻。请使用 N/P 切换问题，K 明确保持分离，T 查看详情。")
+        return false
+      end
+      review_session = @topology_session
+      integrity_snapshots = @integrity_snapshots
+      if deferred.any?
+        review_session = TopologyReviewSession.capture(candidates, source: @topology_session[:source])
+        unless review_session[:complete] && review_session[:issues].all? { |issue|
+          @topology_decisions[issue[:issue_id].to_s] == 'keep_separate'
+        }
+          UI.messagebox('独立边链重新审核后仍有未确认的拓扑关系，模型未修改。')
+          return false
+        end
+        ids = review_session[:issues].map { |issue| issue[:issue_id] }
+        review_session = TopologyReviewSession.keep_separate(review_session, ids, actor: 'SketchUp user') unless ids.empty?
+        integrity_snapshots = candidates.group_by { |record| record[:entities] }.to_h do |entities, records|
+          edges = records.flat_map { |record| record[:source_edges] }.uniq
+          [entities, GeometryIntegrity.snapshot_context(entities, edges)]
+        end
+      end
+      deferred_note = if deferred.any?
+        numbers = deferred.map { |index| @candidates.fetch(index)[:preview_chain_index] || index + 1 }
+        "等待拓扑审核并保留原样：边链 #{numbers.join('、')}。\n"
+      end
+      kinds = candidates.group_by { |c| c[:fit][:model_type] }.map { |type, records| "#{Chinese.label(type)}：#{records.length}" }.join(', ')
+      projection_warnings = candidates.filter_map { |c| c[:fit][:projection_diagnostic] }
       ellipse_count = projection_warnings.count { |d| d[:kind] == :possible_flattened_ellipse }
       tilt_count = projection_warnings.count { |d| d[:kind] == :measured_3d_circle_plane }
       projection_note = []
       projection_note << "#{tilt_count} 个倾斜圆使用空间半径" if tilt_count > 0
       projection_note << "#{ellipse_count} 个疑似投影椭圆的闭环，原始空间半径未知" if ellipse_count > 0
       skipped = @skipped.group_by { |c| c[:reason] }.map { |reason, records| "#{Chinese.label(reason)}：#{records.length}" }.join(', ')
-      answer = UI.messagebox("#{mode_label}：转换 #{@candidates.length} 条边链？\n" \
+      scope_note = '所有通过拟合和拓扑审核的结果统一写入一个新群组；原始 Edge、Face、分支连接、组件定义及属性保持不变。一次 Undo 撤销整组输出，Redo 恢复整组输出。'
+      answer = UI.messagebox("#{mode_label}：转换 #{candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
-        "几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
-        "仅修改当前编辑环境，可使用撤销恢复。", MB_YESNO)
+        "#{deferred_note}几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
+        "#{scope_note}\n#{TopologyReviewSession.summary(review_session)}\n已逐项确认保持分离：#{@topology_decisions.length} 项；此入口不执行跨笔画焊接。", MB_YESNO)
       return cancel unless answer == IDYES
       # Check again after modal confirmation; the model/edit path might change
       # through another extension before the operation begins.
@@ -153,17 +516,66 @@ module LinesToArcs3
         UI.messagebox('确认时选区已变化，转换已取消。')
         return cancel
       end
+      begin
+        TopologyReviewSession.verify!(@topology_session,@topology_session_records)
+        @integrity_snapshots.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
+      rescue StandardError => e
+        UI.messagebox("拓扑审核快照已失效，转换已取消。 #{Chinese.error(e)}")
+        return cancel
+      end
       @finished = true
       begin
-        created = SketchUpBuilder.replace_batch_transactionally(@model, @candidates, tolerance_mm: @tolerance_mm, expected_integrity: @integrity_snapshots)
+        review_json=JSON.generate(TopologyReviewSession.report(review_session))
+        decisions_json=JSON.generate({
+          schema:'lta-r3-topology-human-decisions-v1',
+          decisions:@topology_decisions.select { |issue_id, _|
+            review_session[:issues].any? { |issue| issue[:issue_id].to_s == issue_id }
+          }.map { |issue_id,decision|
+            {issue_id:issue_id,decision:decision,actor:'SketchUp user',geometry_changed:false}
+          }
+        })
+        candidates.each do |candidate|
+          candidate[:topology_review_session_json]=review_json
+          candidate[:topology_review_decisions_json]=decisions_json
+        end
+        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        show_conversion_progress(0, candidates.length, started_at, '检查并准备')
+        copy_result = SketchUpBuilder.copy_batch_transactionally(@model, candidates,
+          tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
+          stage = done == candidates.length ? '验证统一结果组并提交' : '写入统一结果组'
+          show_conversion_progress(done, candidates.length, started_at, stage)
+        end
+        created = copy_result.fetch(:edges)
+        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+        output_group = copy_result.fetch(:group)
+        raise '统一结果组无效或未包含全部输出边' unless output_group.valid? &&
+          created.all? { |edge| edge.valid? && edge.parent == output_group.entities.parent }
+        Sketchup.status_text = format('统一结果组创建完成：%d/%d 条边链 · %d 条输出边 · %.2f 秒',
+          candidates.length, candidates.length, created.length, elapsed)
         @model.selection.clear
-        @model.selection.add(created.select(&:valid?))
-        UI.messagebox("#{mode_label}完成：转换 #{@candidates.length} 条边链，生成 #{created.length} 条边，跳过 #{@skipped.length} 条边链。")
+        @model.selection.add(output_group)
+        UI.messagebox("转换完成：#{candidates.length} 条边链、#{created.length} 条输出边，全部位于同一个「#{output_group.name}」内。\n原始输入 Edge、Face 和组件均保留不变；本次仅创建一个结果组，不按边链或曲线类型拆组。\n保留 #{@skipped.length + deferred.length} 条未转换边链。\n一次 Undo 撤销整个结果组，Redo 恢复。\n耗时 #{format('%.2f', elapsed)} 秒。")
       rescue StandardError => e
+        Sketchup.status_text = '转换中止。'
         UI.messagebox("转换中止，已回滚。 #{Chinese.error(e)}")
       ensure
         @model.select_tool(nil)
       end
+    end
+
+    def show_conversion_progress(done, total, started_at, stage)
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return if done.positive? && done < total && @last_progress_refresh && now - @last_progress_refresh < 0.10
+      @last_progress_refresh = now
+      elapsed = now - started_at
+      filled = [done * 10 / total, 9].min
+      bar = '█' * filled + '░' * (10 - filled)
+      message = format('%s %s · %d/%d 条 · 已用 %.2f 秒', stage, bar, done, total, elapsed)
+      Sketchup.status_text = message
+      @tolerance_panel&.fetch(:dialog)&.execute_script("showProgress(#{JSON.generate(message)})")
+      @model.active_view.refresh
+    rescue StandardError => e
+      warn("Lines To Arcs progress display: #{e.message}")
     end
 
     def preview_points(result)
@@ -213,7 +625,8 @@ module LinesToArcs3
       collected = SketchUpCollector.collect_selection(selected, model: model)
       collected.each do |entry|
         if !entry[:accepted]
-          results << "跳过：#{Chinese.label(entry[:reason])}（#{entry[:source_edges].length} 条边）"
+          detail = entry[:diagnostic_detail] || entry[:detail]
+          results << "跳过：#{Chinese.label(entry[:reason])}（#{entry[:source_edges].length} 条边）#{detail && !detail.empty? ? "；#{detail}" : ''}"
           next
         end
         points = entry[:points]
@@ -224,7 +637,9 @@ module LinesToArcs3
         if fit[:accepted]
           begin
             SketchUpBuilder.preflight_total_budget!(fit, tolerance_mm: PrecisionStandard::LIMIT_MM)
-            results << "通过：#{Chinese.label(fit[:model_type])}，#{points.length} 个采样点，拟合误差上界 #{fit[:max_error].round(6)} mm"
+            copy_note = entry[:copy_only] ? "；非破坏性副本#{Array(entry[:copy_only_reasons]).map { |reason| Chinese.label(reason) }.join('、')}" : ''
+            detail_note = entry[:diagnostic_detail].to_s.empty? ? '' : "；#{entry[:diagnostic_detail]}"
+            results << "通过：#{Chinese.label(fit[:model_type])}，#{points.length} 个采样点，拟合误差上界 #{fit[:max_error].round(6)} mm#{copy_note}#{detail_note}"
           rescue StandardError => e
             results << "跳过：误差预算检查未通过。 #{Chinese.error(e)}"
           end
@@ -254,9 +669,15 @@ module LinesToArcs3
       puts("[Lines To Arcs beta.12 R8.3] Validator=#{validator_source.inspect} FitCore=#{hybrid_source.inspect}")
       puts("[Lines To Arcs beta.12 R8.3] 选中Edge=#{selected.length}")
       collected.each_with_index do |entry, index|
-        next unless entry[:accepted]
-        probe = SketchUpCollector.point_diagnostics(entry[:points])
-        puts("[Lines To Arcs beta.12 R8.3] INPUT[#{index}]=#{JSON.generate(probe)}")
+        if entry[:accepted]
+          probe = SketchUpCollector.point_diagnostics(entry[:points])
+          puts("[Lines To Arcs beta.12 R8.3] INPUT[#{index}]=#{JSON.generate(probe)}")
+        else
+          puts("[Lines To Arcs beta.12 R8.3] COLLECTOR[#{index}]=#{JSON.generate({
+            reason: entry[:reason], edge_ids: Array(entry[:source_edges]).map { |edge| GeometryIntegrity.identity(edge) },
+            diagnostic_detail: entry[:diagnostic_detail], diagnostic_points: entry[:diagnostic_points]
+          })}")
+        end
       end
       puts("[Lines To Arcs beta.12 R8.3] 只读诊断：\n#{results.join("\n")}")
       true
@@ -265,80 +686,149 @@ module LinesToArcs3
       false
     end
 
-    def preview_selection(tolerance_mm: PrecisionStandard::LIMIT_MM)
-      model = Sketchup.active_model
+    def preview_selection(tolerance_mm: nil)
+      model=Sketchup.active_model
       unless model && model.valid?
         UI.messagebox('当前没有可用的 SketchUp 模型。')
         return
       end
-      selected = model.selection.to_a
-      # For beta builds nested instances must be explicitly opened for editing.
-      # This prevents changing a component definition via an arbitrary path.
-      unless selected.all? { |e| e.is_a?(Sketchup::Edge) }
-        UI.messagebox('请进入对应群组或组件的编辑环境，并且只选择边。')
-        return
-      end
+      selected=model.selection.to_a
       if selected.empty?
         UI.messagebox('请先选择一条或多条连通的边链。')
         return
       end
-      collected = SketchUpCollector.collect_selection(selected, model: model)
-      engine = HybridEngine.new(tolerance_mm: tolerance_mm, plane_tolerance_mm: tolerance_mm)
-      accepted = []
-      skipped = []
-      retryable_fit = false
-      collected.each do |entry|
+      unless selected.all? { |entity| entity.is_a?(Sketchup::Edge) }
+        UI.messagebox('普通边链转换请只选择 Edge；已导入群组请使用「恢复已导入群组曲线」。')
+        return
+      end
+      tolerance_mm ||= PrecisionStandard::LIMIT_MM
+      collected=SketchUpCollector.collect_selection(selected,model:model)
+      preview_collected(model,selected,collected,tolerance_mm)
+    rescue StandardError => e
+      UI.messagebox("预览失败。 #{Chinese.error(e)}")
+    end
+
+    # Read-only collection and preflight for a selected Group/ComponentInstance.
+    # The source container is never exploded; nested transforms are retained.
+    # Shared component definitions remain protected by the Builder gate.
+    def preview_imported_groups(tolerance_mm: nil)
+      model=Sketchup.active_model
+      unless model && model.valid?
+        UI.messagebox('当前没有可用的 SketchUp 模型。')
+        return
+      end
+      selected=model.selection.to_a
+      if selected.empty? || !selected.all? { |entity| entity.is_a?(Sketchup::Group) || entity.is_a?(Sketchup::ComponentInstance) }
+        UI.messagebox('请只选择一个或多个已导入的群组/组件，再执行曲线恢复。')
+        return
+      end
+      tolerance_mm ||= PrecisionStandard::LIMIT_MM
+      collected=SketchUpCollector.collect_selection(selected,model:model)
+      preview_collected(model,selected,collected,tolerance_mm)
+    rescue StandardError => e
+      UI.messagebox("群组曲线恢复预览失败。 #{Chinese.error(e)}")
+    end
+
+    def prompt_preview_tolerance(current, label: '最大允许几何偏差（mm）')
+      values = UI.inputbox([label], [format('%.12g', current)], '曲线转换 · 拟合容差')
+      return unless values
+      tolerance = Float(values.first, exception: false)
+      return tolerance if tolerance && tolerance.finite? && tolerance.positive?
+      UI.messagebox('请输入大于零的有限数值（mm）。')
+      nil
+    end
+
+    def recommend_preview(model, selection, collected, current, ceiling)
+      # Engine model selection can change with tolerance. Evaluate each sample
+      # directly and do not assume that pass counts increase monotonically.
+      tolerances = (1..8).map { |step| ceiling * (step / 8.0) }
+      tolerances << current if current <= ceiling
+      evaluated = {}
+      evaluate = lambda do |tolerance|
+        evaluated[tolerance] ||= fit_preview_candidates(model, collected, tolerance)
+      end
+      tolerances.select(&:positive?).uniq.sort.each { |tolerance| evaluate.call(tolerance) }
+      # Refine the first interval leading to the best observed pass count.
+      # Sampling four interior values keeps fitting work bounded.
+      ranking = ->(entry) { [-entry.last.first.length, entry.first] }
+      best_value, = evaluated.to_a.min_by(&ranking)
+      lower = evaluated.keys.select { |value| value < best_value }.max || 0.0
+      if evaluated.fetch(best_value).first.any?
+        (1..4).each { |step| evaluate.call(lower + (best_value - lower) * (step / 5.0)) }
+      end
+      tolerance, (candidates, skipped) = evaluated.to_a.min_by(&ranking)
+      samples = evaluated.sort.map do |value, (passed, _skipped)|
+        format('%.8g mm：%d/%d 条', value, passed.length, collected.length)
+      end
+      if candidates.empty?
+        UI.messagebox("搜索范围内没有边链通过拟合和输出误差检查。\n#{samples.join("\n")}")
+        return false
+      end
+      tool = PreviewTool.new(model, candidates, skipped, tolerance, initial_selection: selection)
+      message = format("推荐 %.8g mm · %d/%d 条通过拟合和输出误差检查。\n", tolerance, candidates.length, collected.length)
+      message += "推荐值为已测试容差中达到最高通过数的最小值。应用后须完成拓扑审核。\n\n#{samples.join("\n")}\n\n应用到预览？"
+      return false unless UI.messagebox(message, MB_YESNO) == IDYES
+      if block_given?
+        yield(tool)
+      else
+        model.select_tool(tool)
+        tool.show_tolerance_panel
+      end
+      true
+    end
+
+    def fit_preview_candidates(model, collected, tolerance_mm)
+      engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm)
+      # Every successful candidate is emitted into one non-destructive output
+      # Group. Only the active output context is mutated; source contexts remain read-only.
+      accepted=[]
+      skipped=[]
+      collected.each_with_index do |entry, index|
+        entry = entry.merge(preview_chain_index: index + 1)
         unless entry[:accepted]
           skipped << entry
           next
         end
-        unless entry[:entities] == model.active_entities
-          skipped << entry.merge(reason: :different_edit_context)
+        begin
+          # Include the active edit path as well as nested Group/Component path.
+          full_path=(model.active_path || [])+Array(entry[:path])
+          entry=entry.merge(path:full_path)
+          # All accepted fits are written into one Group in the current edit
+          # context. Source Edges may belong to several nested/selected contexts;
+          # they are read-only and must not be mutated or split into child Groups.
+          SketchUpBuilder.assert_mutation_context_safe!(model.active_entities,path:model.active_path || [])
+        rescue StandardError => e
+          skipped << entry.merge(reason: :mutation_context_protected,detail:e.message)
           next
         end
-        fit = engine.fit(entry[:points])
-        if fit[:accepted] && entry[:source_edges].length == 1 && fit[:model_type] == :line
+        fit=engine.fit(entry[:points])
+        if fit[:accepted] && entry[:source_edges].length==1 && fit[:model_type]==:line
           skipped << entry.merge(reason: :already_single_edge)
         elsif fit[:accepted]
           begin
-            SketchUpBuilder.preflight_total_budget!(fit, tolerance_mm: tolerance_mm)
+            error_bound = SketchUpBuilder.preflight_total_budget!(fit,tolerance_mm:tolerance_mm)
           rescue StandardError => e
-            retryable_fit = true
-            skipped << entry.merge(reason: :total_error_budget_exceeded, detail: e.message)
+            skipped << entry.merge(reason: :total_error_budget_exceeded,detail:e.message)
             next
           end
-          vertices = entry[:source_edges].flat_map { |e| [e.start, e.end] }.uniq
-          accepted << entry.merge(fit: fit, source_vertices: vertices,
-                                  source_vertex_positions: vertices.map { |v| Geom::Point3d.new(v.position) })
+          vertices=entry[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
+          accepted << entry.merge(fit:fit,copy_only:true,single_group_output:true,preview_error_bound_mm:error_bound,
+            source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
         else
-          retryable_fit ||= fit[:reason] == :no_model_within_tolerance
-          skipped << entry.merge(reason: fit[:reason], diagnostic_index: fit[:index],
-                                 diagnostic_value_mm: fit[:deviation_mm], diagnostic_detail: fit[:detail],
-                                 projection_diagnostic: fit[:projection_diagnostic])
+          skipped << entry.merge(reason:fit[:reason],diagnostic_index:fit[:index],
+            diagnostic_value_mm:fit[:deviation_mm],diagnostic_detail:fit[:detail],
+            projection_diagnostic:fit[:projection_diagnostic])
         end
       end
-      if accepted.empty?
-        histogram = skipped.group_by { |entry| entry[:reason] }
-                           .map { |reason, entries| "#{Chinese.label(reason)}：#{entries.length} 条" }.join("\n")
-        if retryable_fit && tolerance_mm == PrecisionStandard::LIMIT_MM
-          answer = UI.messagebox("没有曲线通过 0.10 mm 的几何误差检查。\n#{histogram}\n\n" \
-                                 "要输入更大的误差上限并重新预览近似转换吗？原始边会保留到你确认转换。", MB_YESNO)
-          return unless answer == IDYES
-          values = UI.inputbox(['近似转换的几何误差上限（mm，须大于 0.10）'], [0.20], '近似转换 · 重新预览')
-          return unless values
-          relaxed = Float(values.first, exception: false)
-          unless relaxed && relaxed.finite? && relaxed > PrecisionStandard::LIMIT_MM
-            UI.messagebox('请输入大于 0.10 mm 的有限数值。')
-            return
-          end
-          return preview_selection(tolerance_mm: relaxed)
-        end
-        UI.messagebox("当前没有可转换的边链（几何误差上限 #{tolerance_mm} mm）。\n#{histogram}\n原始几何已保留。")
-        return
-      end
-      model.select_tool(PreviewTool.new(model, accepted, skipped, tolerance_mm, initial_selection: selected))
-    rescue StandardError => e
-      UI.messagebox("预览失败。 #{Chinese.error(e)}")
+      [accepted, skipped]
+    end
+
+    def preview_collected(model,selection_entities,collected,tolerance_mm)
+      accepted, skipped = fit_preview_candidates(model, collected, tolerance_mm)
+      tool = PreviewTool.new(model, accepted, skipped, tolerance_mm, initial_selection: selection_entities)
+      model.select_tool(tool)
+      tool.show_tolerance_panel
+      true
     end
   end
 end

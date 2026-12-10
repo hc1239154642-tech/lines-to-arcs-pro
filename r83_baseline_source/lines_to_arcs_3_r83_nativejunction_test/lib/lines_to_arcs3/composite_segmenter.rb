@@ -24,9 +24,13 @@ module LinesToArcs3
       g1_tolerance_deg: 2.0
     }.freeze
 
-    def fit(points, engine:, tolerance: PrecisionStandard::LIMIT_MM, **options)
+    def fit(points, engine:, tolerance: PrecisionStandard::LIMIT_MM, forced_break_indices: nil, **options)
       cfg = DEFAULTS.merge(options)
-      candidates = break_candidates(points, cfg)
+      forced = if forced_break_indices
+        Array(forced_break_indices).map(&:to_i).select { |index| index > 0 && index < points.length - 1 }.uniq.sort
+      end
+      return failure(:composite_forced_breaks_invalid) if forced && forced.length < 2
+      candidates = forced ? ([0] + forced + [points.length - 1]).uniq.sort : break_candidates(points, cfg)
       return failure(:composite_not_detected) if candidates.length <= 2
 
       cache = {}
@@ -36,12 +40,17 @@ module LinesToArcs3
 
       (1...n).each do |j|
         best[j] = nil
-        (0...j).each do |i|
+        indices_to_try = forced ? [j - 1] : (0...j)
+        indices_to_try.each do |i|
           previous = best[i]
           next unless previous
           first_index = candidates[i]
           last_index = candidates[j]
-          next if last_index - first_index < 2
+          # A forced polygon corner partition may contain a single source Edge.
+          # Two endpoints fully define a line; curved candidates still need the
+          # primitive fitter's own minimum-point and certification gates.
+          minimum_span = forced ? 1 : 2
+          next if last_index - first_index < minimum_span
           # This dispatcher is only for composite results; a one-piece primitive
           # has already been evaluated by HybridEngine before this stage.
           next if i.zero? && j == n - 1
@@ -101,7 +110,7 @@ module LinesToArcs3
         max_error: max_error,
         rms_error: Math.sqrt(weighted_sq / [weight_sum, 1].max.to_f),
         endpoint_locked: true,
-        algorithm: :geometry_candidate_dynamic_programming,
+        algorithm: forced ? :forced_polygonal_corner_partition : :geometry_candidate_dynamic_programming,
         objective_cost: solution[:cost],
         candidate_breaks: candidates,
         continuity: continuity,

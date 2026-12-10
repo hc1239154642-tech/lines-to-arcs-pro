@@ -12,6 +12,7 @@ unless file_loaded?(__FILE__)
   toolbar = UI::Toolbar.new('Lines To Arcs · 线转弧')
   commands = [
     ['预览并转换', '拟合所选边链，预览后确认转换', 'convert', LinesToArcs3::Commands, :preview_selection],
+    ['恢复已导入群组曲线', '在选定群组/组件内恢复原生圆弧，保留原有容器与变换', 'convert', LinesToArcs3::Commands, :preview_imported_groups],
     ['诊断所选边（只读）', '查看边链保护和拟合失败原因', 'diagnose', LinesToArcs3::Commands, :diagnose_selection],
     ['图像线稿转曲线', '标定比例并提取线稿中心线', 'image_trace', LinesToArcs3::ImageTraceCommands, :trace_image],
     ['导入矢量 PDF', '读取 PDF 描边路径，可标定比例', 'vector_pdf', LinesToArcs3::VectorPDFCommands, :import_pdf],

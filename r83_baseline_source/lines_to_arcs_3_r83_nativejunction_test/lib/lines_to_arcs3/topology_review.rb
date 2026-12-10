@@ -7,6 +7,7 @@ module LinesToArcs3
     module_function
 
     EPS = 1.0e-8
+    PARAM_EPS = 1.0e-12
     GAP_MM = PrecisionStandard::JUNCTION_SEARCH_MM
     MAX_SEGMENTS = 20_000
     MAX_CELL_REFERENCES = 400_000
@@ -75,14 +76,14 @@ module LinesToArcs3
 
     def stroke_endpoint?(segment, parameter)
       return true if parameter <= EPS && segment[:segment].zero?
-      parameter >= 1.0-EPS && segment[:segment] == segment[:count]-1
+      parameter >= 1.0-PARAM_EPS && segment[:segment] == segment[:count]-1
     end
 
     def segment_intersection_point(a,b)
       p=a[:a];q=b[:a]
       r=sub(a[:b],p);s=sub(b[:b],q)
       denom=cross(r,s)
-      return nil if denom.abs <= EPS * Math.hypot(*r) * Math.hypot(*s)
+      return nil if denom.abs <= PARAM_EPS * Math.hypot(*r) * Math.hypot(*s)
       qp=sub(q,p)
       t=cross(qp,s)/denom
       return nil unless t.finite?
@@ -96,7 +97,7 @@ module LinesToArcs3
       denom=cross(r,s)
       scale=Math.hypot(*r)*Math.hypot(*s)
       raise ArgumentError,'topology calculation overflowed' unless scale.finite?
-      if denom.abs <= EPS * scale
+      if denom.abs <= PARAM_EPS * scale
         # Parallel: only count positive-length collinear overlaps.
         r_length=Math.hypot(*r)
         return nil unless cross(qp,r).abs <= EPS*r_length
@@ -104,6 +105,10 @@ module LinesToArcs3
         return nil if rr <= EPS*EPS
         t1=(qp[0]*r[0]+qp[1]*r[1])/rr
         qb=sub(b[:b],p)
+        # A nearly parallel segment can start on the reference line but
+        # drift away over a very long span. Check both endpoints before
+        # treating the pair as collinear overlap.
+        return nil unless cross(qb,r).abs <= EPS*r_length
         t2=(qb[0]*r[0]+qb[1]*r[1])/rr
         overlap=[1.0,[t1,t2].max].min-[0.0,[t1,t2].min].max
         return :collinear_overlap if overlap*r_length > EPS
@@ -111,9 +116,9 @@ module LinesToArcs3
       end
       t=cross(qp,s)/denom
       u=cross(qp,r)/denom
-      return nil unless t.between?(-EPS,1.0+EPS) && u.between?(-EPS,1.0+EPS)
-      t_edge=t <= EPS || t >= 1.0-EPS
-      u_edge=u <= EPS || u >= 1.0-EPS
+      return nil unless t.between?(-PARAM_EPS,1.0+PARAM_EPS) && u.between?(-PARAM_EPS,1.0+PARAM_EPS)
+      t_edge=t <= PARAM_EPS || t >= 1.0-PARAM_EPS
+      u_edge=u <= PARAM_EPS || u >= 1.0-PARAM_EPS
       if t_edge && u_edge
         # Both source segments can meet at an internal polyline vertex. The
         # whole-stroke endpoint pass below cannot see these internal contacts.
@@ -159,8 +164,14 @@ module LinesToArcs3
             visited[key]=true
             raise ArgumentError,'topology pair ceiling exceeded; refusing incomplete analysis' if visited.length>MAX_PAIRS
             a=segs[i];b=segs[j]
-            next if adjacent?(a,b)
+            adjacent=adjacent?(a,b)
             relation=segment_relation(a,b)
+            if adjacent
+              # Ignore the ordinary shared vertex between consecutive
+              # segments, but do not hide a positive-length backtrack overlap.
+              next unless relation==:collinear_overlap
+              relation=:self_intersection
+            end
             next unless relation
             if [:crossing,:t_junction,:vertex_crossing,:vertex_t_junction].include?(relation)
               point=segment_intersection_point(a,b)
@@ -198,6 +209,8 @@ module LinesToArcs3
               next unless d<=gap_mm
               type=d<=EPS ? :aligned_endpoints_not_welded : :endpoint_gap
               issue!(issues,type,e[:stroke],ends[j][:stroke],distance_mm:d)
+              issues.last[:endpoint_a]=e[:side].to_s
+              issues.last[:endpoint_b]=ends[j][:side].to_s
             end
           end
         end
