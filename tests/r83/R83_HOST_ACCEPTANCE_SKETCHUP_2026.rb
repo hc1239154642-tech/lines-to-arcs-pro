@@ -453,6 +453,81 @@ module LTA_R83_HostAcceptance
     group.erase! if group && group.valid?
   end
 
+  # Face-boundary conversion is copy-only. Fault injection and Undo/Redo must
+  # leave the original Face and boundary Edges intact.
+  def test_face_boundary_copy_only_conversion(model)
+    entities = model.active_entities
+    radius = 1200.mm
+    points = (0...96).map do |index|
+      angle = 2.0 * Math::PI * index / 96.0
+      Geom::Point3d.new(radius * Math.cos(angle), radius * Math.sin(angle), 0)
+    end
+    face = entities.add_face(points)
+    assert!(face && face.valid?, 'could not create face-boundary circle fixture')
+    source_edges = face.edges.dup
+    before_area = face.area
+    chain = LinesToArcs3::SketchUpCollector.collect_selection(source_edges, model: model).find { |item| item[:accepted] }
+    assert!(chain && chain[:copy_only] && chain[:copy_only_reasons].include?(:face_boundary_protected),
+            'face boundary was not classified as copy-only')
+    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
+    assert!(fit[:accepted] && fit[:model_type] == :closed_circle, "face boundary did not fit a circle: #{fit.inspect}")
+    vertices = source_edges.flat_map { |edge| [edge.start, edge.end] }.uniq
+    record = chain.merge(fit: fit, copy_only: true, source_vertices: vertices,
+      source_vertex_positions: vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
+    integrity = {chain[:entities] => LinesToArcs3::GeometryIntegrity.snapshot_context(chain[:entities], source_edges)}
+    groups_before = entities.grep(Sketchup::Group).length
+
+    ENV['LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT'] = '1'
+    failure = nil
+    begin
+      LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(
+        model, [record], tolerance_mm: 0.10, expected_integrity: integrity)
+    rescue StandardError => error
+      failure = error
+    ensure
+      ENV.delete('LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT')
+    end
+    assert!(failure && failure.message.include?('injected copy-only failure'),
+            'copy-only post-output fault injection did not fail')
+    assert!(face.valid? && source_edges.all?(&:valid?) && (face.area - before_area).abs < 1.0e-9,
+            'copy-only failure changed or removed the original Face/Edges')
+    assert!(entities.grep(Sketchup::Group).length == groups_before,
+            'copy-only failure left a partial output Group')
+
+    output = LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(
+      model, [record], tolerance_mm: 0.10, expected_integrity: integrity)
+    group = output.fetch(:group)
+    output_edges = output.fetch(:edges)
+    assert!(group.valid? && !output_edges.empty?, 'copy-only conversion did not create an output Group')
+    assert!(output_edges.all? { |edge| edge.valid? && edge.curve.is_a?(Sketchup::ArcCurve) },
+            'copy-only conversion did not create native ArcCurve output')
+    assert!(face.valid? && source_edges.all?(&:valid?) && (face.area - before_area).abs < 1.0e-9,
+            'copy-only success changed or removed the original Face/Edges')
+
+    model.undo
+    assert!(!group.valid? && face.valid? && source_edges.all?(&:valid?),
+            'Undo did not remove only the copy Group while preserving the original Face')
+    model.redo
+    assert!(group.valid? && face.valid? && source_edges.all?(&:valid?),
+            'Redo did not restore the copy Group without changing the original Face')
+
+    {face_boundary_copy_only:true, original_face_preserved:true,
+     original_edge_count:source_edges.length, output_native_arc_edges:output_edges.length,
+     undo_redo:true, fault_injection_rollback:true}
+  ensure
+    ENV.delete('LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT')
+    if group && group.valid?
+      model.start_operation('R83 copy-only host fixture cleanup', true)
+      group.erase!
+      face.erase! if face && face.valid?
+      model.commit_operation
+    elsif face && face.valid?
+      model.start_operation('R83 face host fixture cleanup', true)
+      face.erase!
+      model.commit_operation
+    end
+  end
+
   # Mixed DXF LWPOLYLINE output must pass the same final native-result
   # gate after the Builder has created both a straight Edge and an ArcCurve.
   def test_mixed_analytic_composite_native_output(model)
@@ -572,6 +647,7 @@ module LTA_R83_HostAcceptance
     results[:native_multi_junction_batch] = test_native_multi_junction_batch(model)
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
+    results[:face_boundary_copy_only] = test_face_boundary_copy_only_conversion(model)
     results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
     results[:nested_shared_component_protection] = test_nested_shared_component_definition_is_protected(model)
     model.start_operation('R83 temporary host acceptance', true)

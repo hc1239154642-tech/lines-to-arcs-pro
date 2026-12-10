@@ -5,7 +5,7 @@ module LinesToArcs3
       line: '直线', arc: '圆弧', closed_circle: '整圆', helix: '螺旋线',
       freeform: '自由曲线', composite: '组合曲线', branch_topology: '选中边含分支',
       invalid_chain_topology: '边链连接关系无效', chain_order_failed: '无法排列边链',
-      face_boundary_protected: '边属于面的边界，已保护',
+      face_boundary_protected: '边属于面的边界，已保护；仅允许非破坏性副本',
       unselected_junction_protected: '边链中部连接未选中的边，已保护',
       mutation_context_protected: '共享或活动组件定义受保护，已跳过',
       existing_curve_protected: '已有曲线受保护', native_arc_protected: '已有原生圆弧或整圆，已保护',

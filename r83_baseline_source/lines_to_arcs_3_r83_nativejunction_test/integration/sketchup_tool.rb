@@ -17,6 +17,7 @@ module LinesToArcs3
 
     def initialize(model, candidates, skipped, tolerance_mm, initial_selection: nil)
       @model, @candidates, @skipped, @tolerance_mm = model, candidates, skipped, tolerance_mm
+      @copy_only = candidates.any? { |candidate| candidate[:copy_only] }
       @finished = false
       @focusable_chains = (candidates + skipped).select do |record|
         points = record[:points]
@@ -54,6 +55,7 @@ module LinesToArcs3
     end
 
     def mode_label
+      return '非破坏性曲线副本' if @copy_only
       if @group_recovery
         @tolerance_mm > PrecisionStandard::LIMIT_MM ? '已导入群组近似恢复' : '已导入群组曲线恢复'
       else
@@ -70,7 +72,13 @@ module LinesToArcs3
     def refresh_topology_status
       issues=Array(@topology_session[:issues])
       if issues.empty?
-        review_note=TopologyReviewSession.summary(@topology_session)
+        if @candidates.empty?
+          reasons = @skipped.group_by { |entry| entry[:reason] }
+            .map { |reason, entries| "#{Chinese.label(reason)}：#{entries.length}" }.join('，')
+          review_note = "没有可审查的拟合候选。#{reasons.empty? ? '' : "跳过原因：#{reasons}"}"
+        else
+          review_note=TopologyReviewSession.summary(@topology_session)
+        end
       else
         item=issues.fetch([@topology_issue_cursor-1,issues.length-1].min)
         choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
@@ -87,7 +95,14 @@ module LinesToArcs3
 
     def inspect_topology_issues
       issues=Array(@topology_session[:issues])
-      return UI.messagebox(TopologyReviewSession.summary(@topology_session)) if issues.empty?
+      if issues.empty?
+        reasons = @skipped.first(24).map do |entry|
+          detail = entry[:diagnostic_detail] || entry[:detail]
+          "边链 #{entry.fetch(:preview_chain_index, '?')}：#{Chinese.label(entry[:reason])} · #{detail}"
+        end
+        return UI.messagebox([TopologyReviewSession.summary(@topology_session),
+          '当前没有可审查的拟合候选。', *reasons].compact.join("\n"))
+      end
       details=issues.first(24).map do |item|
         choice=@topology_decisions.fetch(item[:issue_id].to_s,'未审核')
         point=item[:point_mm] ? "，位置 #{item[:point_mm].map { |v| format('%.3f',v) }.join(',')}" : ''
@@ -225,14 +240,19 @@ module LinesToArcs3
         end
         raw.map { |v| point(v) }
       end
-      @rejection_hotspots = @skipped.filter_map do |entry|
-        index = entry[:diagnostic_index]
-        samples = entry[:points]
-        next unless index.is_a?(Integer) && samples.is_a?(Array) && index.between?(0, samples.length - 1)
-        coords = samples[index]
-        next unless coords.is_a?(Array) && coords.length == 3 && coords.all? { |n| n.is_a?(Numeric) && n.finite? }
-        point(coords)
-      end.first(MAX_HOTSPOTS)
+      diagnostic_coords = (@skipped + @candidates.select { |entry| entry[:copy_only] })
+        .flat_map do |entry|
+          coords = Array(entry[:diagnostic_points]).select do |value|
+            value.is_a?(Array) && value.length == 3 && value.all? { |n| n.is_a?(Numeric) && n.finite? }
+          end
+          index = entry[:diagnostic_index]
+          samples = entry[:points]
+          if index.is_a?(Integer) && samples.is_a?(Array) && index.between?(0, samples.length - 1)
+            coords << samples[index]
+          end
+          coords
+        end
+      @rejection_hotspots = diagnostic_coords.uniq.first(MAX_HOTSPOTS).map { |coords| point(coords) }
       true
     end
 
@@ -241,8 +261,10 @@ module LinesToArcs3
         @topology_session_records, unresolved_topology_issues, tolerance_mm: @tolerance_mm)
       details = @candidates.each_with_index.map do |candidate, index|
         status = deferred.include?(index) ? '拟合通过，等待拓扑审核' : '拟合通过'
-        format('边链 %d：%s，误差上界 %.6f mm', candidate.fetch(:preview_chain_index),
-               status, candidate.fetch(:preview_error_bound_mm))
+        status += ' · 非破坏性副本' if candidate[:copy_only]
+        detail = candidate[:diagnostic_detail]
+        format('边链 %d：%s，误差上界 %.6f mm%s', candidate.fetch(:preview_chain_index),
+               status, candidate.fetch(:preview_error_bound_mm), detail && !detail.empty? ? " · #{detail}" : '')
       end
       details.concat(@skipped.map do |entry|
         reason = Chinese.label(entry[:reason])
@@ -420,7 +442,9 @@ module LinesToArcs3
         return false
       end
       if @candidates.empty?
-        UI.messagebox('当前没有可转换的边链。按 S 或 E 调整误差上限。')
+        reasons = @skipped.group_by { |entry| entry[:reason] }
+          .map { |reason, entries| "#{Chinese.label(reason)}：#{entries.length}" }.join('，')
+        UI.messagebox("当前没有可转换的边链。#{reasons.empty? ? '' : "跳过原因：#{reasons}"}\n拓扑保护不是拟合容差问题；按 Tab 聚焦跳过边链，按 D 查看拟合诊断，按 T 查看拓扑证据。")
         return false
       end
       unless Sketchup.active_model.equal?(@model) && (@model.active_path || []) == @active_path
@@ -476,7 +500,13 @@ module LinesToArcs3
       projection_note << "#{tilt_count} 个倾斜圆使用空间半径" if tilt_count > 0
       projection_note << "#{ellipse_count} 个疑似投影椭圆的闭环，原始空间半径未知" if ellipse_count > 0
       skipped = @skipped.group_by { |c| c[:reason] }.map { |reason, records| "#{Chinese.label(reason)}：#{records.length}" }.join(', ')
-      scope_note = @group_recovery ? '仅修改选定群组或已确认唯一的组件定义；可使用撤销恢复。' : '仅修改当前编辑环境，可使用撤销恢复。'
+      scope_note = if @copy_only
+        '本次只在独立新群组中创建曲线副本；原始边、面、分支连接及属性保持不变。'
+      elsif @group_recovery
+        '仅修改选定群组或已确认唯一的组件定义；可使用撤销恢复。'
+      else
+        '仅修改当前编辑环境，可使用撤销恢复。'
+      end
       answer = UI.messagebox("#{mode_label}：转换 #{candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
         "#{deferred_note}几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
@@ -516,20 +546,37 @@ module LinesToArcs3
         end
         started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         show_conversion_progress(0, candidates.length, started_at, '检查并准备')
-        created = SketchUpBuilder.replace_batch_transactionally(@model, candidates,
-          tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
-          stage = done == candidates.length ? '验证模型并提交' : '写入曲线'
-          show_conversion_progress(done, candidates.length, started_at, stage)
+        copy_result = nil
+        if @copy_only
+          copy_result = SketchUpBuilder.copy_batch_transactionally(@model, candidates,
+            tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
+            stage = done == candidates.length ? '验证副本并提交' : '创建独立曲线副本'
+            show_conversion_progress(done, candidates.length, started_at, stage)
+          end
+          created = copy_result.fetch(:edges)
+        else
+          created = SketchUpBuilder.replace_batch_transactionally(@model, candidates,
+            tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
+            stage = done == candidates.length ? '验证模型并提交' : '写入曲线'
+            show_conversion_progress(done, candidates.length, started_at, stage)
+          end
         end
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
-        Sketchup.status_text = format('转换完成：%d/%d 条 · %.2f 秒', candidates.length, candidates.length, elapsed)
+        Sketchup.status_text = format('%s：%d/%d 条 · %.2f 秒', @copy_only ? '副本创建完成' : '转换完成',
+          candidates.length, candidates.length, elapsed)
         @model.selection.clear
-        if @group_recovery
+        if @copy_only
+          @model.selection.add(copy_result.fetch(:group)) if copy_result.fetch(:group).valid?
+        elsif @group_recovery
           @model.selection.add(@selection_entities.select(&:valid?))
         else
           @model.selection.add(created.select(&:valid?))
         end
-        UI.messagebox("#{mode_label}完成：转换 #{candidates.length} 条边链，生成 #{created.length} 条边，保留 #{@skipped.length + deferred.length} 条边链。\n耗时 #{format('%.2f', elapsed)} 秒。")
+        if @copy_only
+          UI.messagebox("非破坏性副本创建完成：复制 #{candidates.length} 条边链，生成 #{created.length} 条边，已放入独立群组。原始边、面和分支连接未修改。\n保留 #{@skipped.length + deferred.length} 条未转换边链。\n耗时 #{format('%.2f', elapsed)} 秒。")
+        else
+          UI.messagebox("#{mode_label}完成：转换 #{candidates.length} 条边链，生成 #{created.length} 条边，保留 #{@skipped.length + deferred.length} 条边链。\n耗时 #{format('%.2f', elapsed)} 秒。")
+        end
       rescue StandardError => e
         Sketchup.status_text = '转换中止。'
         UI.messagebox("转换中止，已回滚。 #{Chinese.error(e)}")
@@ -600,7 +647,8 @@ module LinesToArcs3
       collected = SketchUpCollector.collect_selection(selected, model: model)
       collected.each do |entry|
         if !entry[:accepted]
-          results << "跳过：#{Chinese.label(entry[:reason])}（#{entry[:source_edges].length} 条边）"
+          detail = entry[:diagnostic_detail] || entry[:detail]
+          results << "跳过：#{Chinese.label(entry[:reason])}（#{entry[:source_edges].length} 条边）#{detail && !detail.empty? ? "；#{detail}" : ''}"
           next
         end
         points = entry[:points]
@@ -611,7 +659,9 @@ module LinesToArcs3
         if fit[:accepted]
           begin
             SketchUpBuilder.preflight_total_budget!(fit, tolerance_mm: PrecisionStandard::LIMIT_MM)
-            results << "通过：#{Chinese.label(fit[:model_type])}，#{points.length} 个采样点，拟合误差上界 #{fit[:max_error].round(6)} mm"
+            copy_note = entry[:copy_only] ? "；非破坏性副本#{Array(entry[:copy_only_reasons]).map { |reason| Chinese.label(reason) }.join('、')}" : ''
+            detail_note = entry[:diagnostic_detail].to_s.empty? ? '' : "；#{entry[:diagnostic_detail]}"
+            results << "通过：#{Chinese.label(fit[:model_type])}，#{points.length} 个采样点，拟合误差上界 #{fit[:max_error].round(6)} mm#{copy_note}#{detail_note}"
           rescue StandardError => e
             results << "跳过：误差预算检查未通过。 #{Chinese.error(e)}"
           end
@@ -641,9 +691,15 @@ module LinesToArcs3
       puts("[Lines To Arcs beta.12 R8.3] Validator=#{validator_source.inspect} FitCore=#{hybrid_source.inspect}")
       puts("[Lines To Arcs beta.12 R8.3] 选中Edge=#{selected.length}")
       collected.each_with_index do |entry, index|
-        next unless entry[:accepted]
-        probe = SketchUpCollector.point_diagnostics(entry[:points])
-        puts("[Lines To Arcs beta.12 R8.3] INPUT[#{index}]=#{JSON.generate(probe)}")
+        if entry[:accepted]
+          probe = SketchUpCollector.point_diagnostics(entry[:points])
+          puts("[Lines To Arcs beta.12 R8.3] INPUT[#{index}]=#{JSON.generate(probe)}")
+        else
+          puts("[Lines To Arcs beta.12 R8.3] COLLECTOR[#{index}]=#{JSON.generate({
+            reason: entry[:reason], edge_ids: Array(entry[:source_edges]).map { |edge| GeometryIntegrity.identity(edge) },
+            diagnostic_detail: entry[:diagnostic_detail], diagnostic_points: entry[:diagnostic_points]
+          })}")
+        end
       end
       puts("[Lines To Arcs beta.12 R8.3] 只读诊断：\n#{results.join("\n")}")
       true
@@ -745,6 +801,7 @@ module LinesToArcs3
 
     def fit_preview_candidates(model, collected, tolerance_mm)
       engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm)
+      copy_mode = collected.any? { |entry| entry[:accepted] && entry[:copy_only] }
       accepted=[]
       skipped=[]
       collected.each_with_index do |entry, index|
@@ -757,8 +814,13 @@ module LinesToArcs3
           # Include the active edit path as well as nested Group/Component path.
           full_path=(model.active_path || [])+Array(entry[:path])
           entry=entry.merge(path:full_path)
-          # Refuse shared/live/procedural component definitions before preview.
-          SketchUpBuilder.assert_mutation_context_safe!(entry[:entities],path:full_path)
+          # Detached copy mutates only the current output context; replacement
+          # must validate the source container and its complete instance path.
+          if copy_mode
+            SketchUpBuilder.assert_mutation_context_safe!(model.active_entities,path:model.active_path || [])
+          else
+            SketchUpBuilder.assert_mutation_context_safe!(entry[:entities],path:full_path)
+          end
         rescue StandardError => e
           skipped << entry.merge(reason: :mutation_context_protected,detail:e.message)
           next
@@ -774,7 +836,7 @@ module LinesToArcs3
             next
           end
           vertices=entry[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
-          accepted << entry.merge(fit:fit,preview_error_bound_mm:error_bound,source_vertices:vertices,
+          accepted << entry.merge(fit:fit,copy_only:copy_mode,preview_error_bound_mm:error_bound,source_vertices:vertices,
             source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
         else
           skipped << entry.merge(reason:fit[:reason],diagnostic_index:fit[:index],

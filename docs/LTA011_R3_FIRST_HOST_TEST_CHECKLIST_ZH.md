@@ -198,3 +198,14 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] GitHub Actions 作业必须产生实际步骤记录、日志与测试报告；空步骤/无日志作业不得计作 PASS。
 
 - [ ] 当前验收基线提交为 74840bfe55e71332bfe1a4e8b6a810bf02d89497；CI 作业必须产生实际步骤、日志及制品后，才允许核销源码回归与 RBZ 构建。
+
+
+## LTA-012 选区闭合轮廓、分支与面边界安全转换（P0）
+- [ ] 矩形闭合轮廓被识别为单一 closed chain，并通过 Hybrid composite 拟合；端点闭合且误差上界不超过 0.10 mm。
+- [ ] 圆形闭合轮廓被识别为 closed chain，输出原生 SketchUp ArcCurve/Circle，检查圆心、半径、法向和闭合性。
+- [ ] 带 Face 的圆形边界只能走非破坏性副本路径；原 Face、原边、面积、材质、属性和连接关系保持不变。
+- [ ] 闭合环附带一个已选分支短枝时，只提取简单 2-core 闭合环作为独立副本；分支边保留并逐项报告。
+- [ ] 无闭合环的真实 T 分支继续拒绝；报告分支 Vertex persistent_id、度数、关联 Edge persistent_id 和世界坐标。
+- [ ] 闭合环与不连通分支同时选中时，闭合环不得被另一连通分量污染。
+- [ ] 非破坏性副本故障注入后无残留 Group/Edge；原 Face/Edge 快照完全一致。
+- [ ] 非破坏性副本 Undo/Redo 只撤销/恢复输出 Group，不改变原 Face/Edge。

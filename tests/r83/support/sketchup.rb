@@ -14,14 +14,27 @@ module Sketchup
     def transform(_t); self; end
   end
   class Vertex
-    attr_reader :position,:edges
-    def initialize(position); @position,@edges=position,[]; end
+    @@next_id = 1
+    attr_reader :position,:edges,:persistent_id
+    def initialize(position); @position,@edges=position,[]; @persistent_id=(@@next_id+=1); end
+  end
+  class Face
+    @@next_id = 100_000
+    attr_reader :persistent_id
+    def initialize; @persistent_id=(@@next_id+=1); end
+    def valid?; true; end
   end
   class Edge
-    attr_reader :start,:end,:parent
-    def initialize(a,b,parent); @start,@end,@parent=a,b,parent; a.edges<<self; b.edges<<self; end
+    @@next_id = 200_000
+    attr_reader :start,:end,:parent,:persistent_id,:faces
+    def initialize(a,b,parent)
+      @start,@end,@parent=a,b,parent
+      @persistent_id=(@@next_id+=1)
+      @faces=[]
+      a.edges<<self
+      b.edges<<self
+    end
     def valid?; true; end
-    def faces; []; end
     def curve; nil; end
   end
   class Group; end

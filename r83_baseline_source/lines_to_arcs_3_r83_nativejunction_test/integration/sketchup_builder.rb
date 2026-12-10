@@ -492,6 +492,87 @@ module LinesToArcs3
       end
     end
 
+    # Protected source boundaries and branch-connected loops may be fitted as
+    # detached output only. The new geometry lives in a separate Group.
+    def copy_batch_transactionally(model, records, tolerance_mm: PrecisionStandard::LIMIT_MM,
+                                    expected_integrity: nil)
+      raise 'empty copy batch' if records.nil? || records.empty?
+      target_entities = model.active_entities
+      assert_mutation_context_safe!(target_entities, path: model.active_path || [])
+      target_transform = model.respond_to?(:edit_transform) ? model.edit_transform : Geom::Transformation.new
+      seen_sources = {}
+      snapshots = records.map do |record|
+        edges = record.fetch(:source_edges)
+        raise 'copy-only candidate was not marked safe' unless record[:copy_only]
+        raise 'unaccepted copy-only candidate' unless record.fetch(:fit)[:accepted]
+        raise 'invalid or empty copy-only source Edges' if edges.empty? || !edges.all?(&:valid?)
+        assert_single_chain_connected!(edges)
+        reason = SketchUpCollector.curve_protection_reason(edges)
+        raise reason.to_s if reason
+        preflight_total_budget!(record.fetch(:fit), tolerance_mm: tolerance_mm)
+        edges.each do |edge|
+          id = GeometryIntegrity.identity(edge)
+          raise 'duplicate source Edge among copy candidates' if seen_sources[id]
+          seen_sources[id] = true
+        end
+        snapshot = record[:source_vertex_positions]
+        if snapshot
+          raise 'copy source vertex snapshot mismatch' unless snapshot.length == record[:source_vertices].length
+          record[:source_vertices].each_with_index do |vertex, index|
+            raise 'copy source vertex invalidated' unless vertex.valid?
+            raise 'copy source geometry changed since preview' if vertex.position.distance(snapshot[index]) > 1.0e-7.mm
+          end
+        end
+        snapshot_attributes(edges)
+      end
+      expected_integrity&.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
+      context = capture_edit_context(model)
+      started = model.start_operation('线转弧 · 非破坏性曲线副本', true)
+      raise 'cannot begin non-destructive copy operation' unless started
+      begin
+        verify_edit_context!(model, context)
+        group = target_entities.add_group
+        raise 'could not create isolated output Group' unless group && group.valid?
+        group.name = '线转弧 · 非破坏性曲线副本'
+        group.set_attribute('LinesToArcs3 Copy', 'schema', 'lta-r83-copy-only-output-v1')
+        group.set_attribute('LinesToArcs3 Copy', 'source_edge_count',
+                            records.sum { |record| record[:source_edges].length })
+        created = []
+        records.each_with_index do |record, index|
+          new_edges = create(group.entities, record.fetch(:fit),
+            tolerance_mm: tolerance_mm, transform: target_transform, budget_prechecked: true)
+          raise 'copy output invalid or missing' if new_edges.nil? || new_edges.empty? || !new_edges.all?(&:valid?)
+          apply_attributes(new_edges, snapshots[index])
+          apply_source_provenance(new_edges, record, snapshots[index])
+          fit = record.fetch(:fit)
+          budget = PrecisionStandard.assess({source: 0.0, discretization: 0.0,
+            fitting: PrecisionStandard.fitting_bound_mm(fit), topology: 0.0})
+          new_edges.each do |edge|
+            edge.set_attribute('LinesToArcs3 Precision', 'pipeline_budget_json', JSON.generate(budget))
+            edge.set_attribute('LinesToArcs3 Precision', 'conversion_limit_mm', tolerance_mm)
+            edge.set_attribute('LinesToArcs3 Precision', 'approximate', tolerance_mm > PrecisionStandard::LIMIT_MM)
+            edge.set_attribute('LinesToArcs3 Copy', 'copy_only', true)
+          end
+          created.concat(new_edges)
+          yield(index + 1) if block_given?
+          if ENV['LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT'].to_s == '1'
+            raise 'injected copy-only failure after output creation'
+          end
+        end
+        raise 'copy output Edge invalidated during batch creation' unless created.all?(&:valid?)
+        expected_integrity&.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
+        records.each do |record|
+          raise 'copy-only source Edge was modified or invalidated' unless record[:source_edges].all?(&:valid?)
+        end
+        verify_edit_context!(model, context)
+        raise 'SketchUp failed to commit the copy-only operation' unless model.commit_operation
+        { group: group, edges: created }
+      rescue StandardError
+        model.abort_operation
+        raise
+      end
+    end
+
     def local_circle_result(result, inverse_transform, scale)
       {
         center: local_point(result[:center], inverse_transform),
