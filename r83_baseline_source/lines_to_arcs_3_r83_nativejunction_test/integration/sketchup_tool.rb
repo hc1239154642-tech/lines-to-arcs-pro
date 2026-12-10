@@ -17,7 +17,7 @@ module LinesToArcs3
 
     def initialize(model, candidates, skipped, tolerance_mm, initial_selection: nil)
       @model, @candidates, @skipped, @tolerance_mm = model, candidates, skipped, tolerance_mm
-      @copy_only = candidates.any? { |candidate| candidate[:copy_only] }
+      @single_group_output = !candidates.empty?
       @finished = false
       @focusable_chains = (candidates + skipped).select do |record|
         points = record[:points]
@@ -55,7 +55,7 @@ module LinesToArcs3
     end
 
     def mode_label
-      return '非破坏性曲线副本' if @copy_only
+      return '统一结果组转换' if @single_group_output
       if @group_recovery
         @tolerance_mm > PrecisionStandard::LIMIT_MM ? '已导入群组近似恢复' : '已导入群组曲线恢复'
       else
@@ -261,7 +261,7 @@ module LinesToArcs3
         @topology_session_records, unresolved_topology_issues, tolerance_mm: @tolerance_mm)
       details = @candidates.each_with_index.map do |candidate, index|
         status = deferred.include?(index) ? '拟合通过，等待拓扑审核' : '拟合通过'
-        status += ' · 非破坏性副本' if candidate[:copy_only]
+        status += ' · 输出到统一结果组'
         detail = candidate[:diagnostic_detail]
         format('边链 %d：%s，误差上界 %.6f mm%s', candidate.fetch(:preview_chain_index),
                status, candidate.fetch(:preview_error_bound_mm), detail && !detail.empty? ? " · #{detail}" : '')
@@ -500,13 +500,7 @@ module LinesToArcs3
       projection_note << "#{tilt_count} 个倾斜圆使用空间半径" if tilt_count > 0
       projection_note << "#{ellipse_count} 个疑似投影椭圆的闭环，原始空间半径未知" if ellipse_count > 0
       skipped = @skipped.group_by { |c| c[:reason] }.map { |reason, records| "#{Chinese.label(reason)}：#{records.length}" }.join(', ')
-      scope_note = if @copy_only
-        '本次只在独立新群组中创建曲线副本；原始边、面、分支连接及属性保持不变。'
-      elsif @group_recovery
-        '仅修改选定群组或已确认唯一的组件定义；可使用撤销恢复。'
-      else
-        '仅修改当前编辑环境，可使用撤销恢复。'
-      end
+      scope_note = '所有通过拟合和拓扑审核的结果统一写入一个新群组；原始 Edge、Face、分支连接、组件定义及属性保持不变。一次 Undo 撤销整组输出，Redo 恢复整组输出。'
       answer = UI.messagebox("#{mode_label}：转换 #{candidates.length} 条边链？\n" \
         "拟合结果：#{kinds}\n跳过：#{skipped.empty? ? '无' : skipped}\n" \
         "#{deferred_note}几何误差上限：#{@tolerance_mm} mm\n#{projection_note.join('，')}\n" \
@@ -546,37 +540,21 @@ module LinesToArcs3
         end
         started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         show_conversion_progress(0, candidates.length, started_at, '检查并准备')
-        copy_result = nil
-        if @copy_only
-          copy_result = SketchUpBuilder.copy_batch_transactionally(@model, candidates,
-            tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
-            stage = done == candidates.length ? '验证副本并提交' : '创建独立曲线副本'
-            show_conversion_progress(done, candidates.length, started_at, stage)
-          end
-          created = copy_result.fetch(:edges)
-        else
-          created = SketchUpBuilder.replace_batch_transactionally(@model, candidates,
-            tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
-            stage = done == candidates.length ? '验证模型并提交' : '写入曲线'
-            show_conversion_progress(done, candidates.length, started_at, stage)
-          end
+        copy_result = SketchUpBuilder.copy_batch_transactionally(@model, candidates,
+          tolerance_mm: @tolerance_mm, expected_integrity: integrity_snapshots) do |done|
+          stage = done == candidates.length ? '验证统一结果组并提交' : '写入统一结果组'
+          show_conversion_progress(done, candidates.length, started_at, stage)
         end
+        created = copy_result.fetch(:edges)
         elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
-        Sketchup.status_text = format('%s：%d/%d 条 · %.2f 秒', @copy_only ? '副本创建完成' : '转换完成',
-          candidates.length, candidates.length, elapsed)
+        output_group = copy_result.fetch(:group)
+        raise '统一结果组无效或未包含全部输出边' unless output_group.valid? &&
+          created.all? { |edge| edge.valid? && edge.parent == output_group.entities.parent }
+        Sketchup.status_text = format('统一结果组创建完成：%d/%d 条边链 · %d 条输出边 · %.2f 秒',
+          candidates.length, candidates.length, created.length, elapsed)
         @model.selection.clear
-        if @copy_only
-          @model.selection.add(copy_result.fetch(:group)) if copy_result.fetch(:group).valid?
-        elsif @group_recovery
-          @model.selection.add(@selection_entities.select(&:valid?))
-        else
-          @model.selection.add(created.select(&:valid?))
-        end
-        if @copy_only
-          UI.messagebox("非破坏性副本创建完成：复制 #{candidates.length} 条边链，生成 #{created.length} 条边，已放入独立群组。原始边、面和分支连接未修改。\n保留 #{@skipped.length + deferred.length} 条未转换边链。\n耗时 #{format('%.2f', elapsed)} 秒。")
-        else
-          UI.messagebox("#{mode_label}完成：转换 #{candidates.length} 条边链，生成 #{created.length} 条边，保留 #{@skipped.length + deferred.length} 条边链。\n耗时 #{format('%.2f', elapsed)} 秒。")
-        end
+        @model.selection.add(output_group)
+        UI.messagebox("转换完成：#{candidates.length} 条边链、#{created.length} 条输出边，全部位于同一个「#{output_group.name}」内。\n原始输入 Edge、Face 和组件均保留不变；本次仅创建一个结果组，不按边链或曲线类型拆组。\n保留 #{@skipped.length + deferred.length} 条未转换边链。\n一次 Undo 撤销整个结果组，Redo 恢复。\n耗时 #{format('%.2f', elapsed)} 秒。")
       rescue StandardError => e
         Sketchup.status_text = '转换中止。'
         UI.messagebox("转换中止，已回滚。 #{Chinese.error(e)}")
@@ -801,7 +779,8 @@ module LinesToArcs3
 
     def fit_preview_candidates(model, collected, tolerance_mm)
       engine=HybridEngine.new(tolerance_mm:tolerance_mm,plane_tolerance_mm:tolerance_mm)
-      copy_mode = collected.any? { |entry| entry[:accepted] && entry[:copy_only] }
+      # Every successful candidate is emitted into one non-destructive output
+      # Group. Only the active output context is mutated; source contexts remain read-only.
       accepted=[]
       skipped=[]
       collected.each_with_index do |entry, index|
@@ -814,13 +793,10 @@ module LinesToArcs3
           # Include the active edit path as well as nested Group/Component path.
           full_path=(model.active_path || [])+Array(entry[:path])
           entry=entry.merge(path:full_path)
-          # Detached copy mutates only the current output context; replacement
-          # must validate the source container and its complete instance path.
-          if copy_mode
-            SketchUpBuilder.assert_mutation_context_safe!(model.active_entities,path:model.active_path || [])
-          else
-            SketchUpBuilder.assert_mutation_context_safe!(entry[:entities],path:full_path)
-          end
+          # All accepted fits are written into one Group in the current edit
+          # context. Source Edges may belong to several nested/selected contexts;
+          # they are read-only and must not be mutated or split into child Groups.
+          SketchUpBuilder.assert_mutation_context_safe!(model.active_entities,path:model.active_path || [])
         rescue StandardError => e
           skipped << entry.merge(reason: :mutation_context_protected,detail:e.message)
           next
@@ -836,7 +812,7 @@ module LinesToArcs3
             next
           end
           vertices=entry[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
-          accepted << entry.merge(fit:fit,copy_only:copy_mode,preview_error_bound_mm:error_bound,source_vertices:vertices,
+          accepted << entry.merge(fit:fit,copy_only:true,single_group_output:true,preview_error_bound_mm:error_bound,
             source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
         else
           skipped << entry.merge(reason:fit[:reason],diagnostic_index:fit[:index],
