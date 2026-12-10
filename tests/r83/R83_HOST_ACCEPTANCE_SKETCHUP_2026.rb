@@ -457,7 +457,7 @@ module LTA_R83_HostAcceptance
   # leave the original Face and boundary Edges intact.
   def test_face_boundary_copy_only_conversion(model)
     entities = model.active_entities
-    radius = 1200.mm
+    radius = 150.mm
     points = (0...96).map do |index|
       angle = 2.0 * Math::PI * index / 96.0
       Geom::Point3d.new(radius * Math.cos(angle), radius * Math.sin(angle), 0)

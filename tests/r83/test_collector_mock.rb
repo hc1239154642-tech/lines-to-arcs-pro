@@ -60,7 +60,7 @@ class R83CollectorMockTest < Minitest::Test
 
   def test_closed_circle_is_collected_and_fits_native_circle
     model = Sketchup::Model.new
-    radius = 1200.0
+    radius = 300.0
     points = (0...128).map do |index|
       angle = 2.0 * Math::PI * index / 128.0
       [radius * Math.cos(angle), radius * Math.sin(angle), 0.0]
@@ -77,7 +77,7 @@ class R83CollectorMockTest < Minitest::Test
 
   def test_face_boundary_loop_is_fitted_only_as_non_destructive_copy
     model = Sketchup::Model.new
-    radius = 1200.0
+    radius = 150.0
     points = (0...96).map do |index|
       angle = 2.0 * Math::PI * index / 96.0
       [radius * Math.cos(angle), radius * Math.sin(angle), 0.0]
