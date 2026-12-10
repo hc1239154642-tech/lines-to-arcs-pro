@@ -1,89 +1,284 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<title>转换预览</title>
-<style>
-  body { font: 14px system-ui, sans-serif; margin: 18px; color: #202838; }
-  input[type="number"] { width: 8em; margin-left: .5em; }
-  input[type="range"] { display: block; width: 100%; margin: 14px 0; accent-color: #1767af; }
-  p { margin: 10px 0; }
-  #note, #topology { color: #536175; }
-  .controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
-  button { padding: 6px 10px; cursor: pointer; }
-  button:disabled { cursor: default; }
-  #commit { background: #1767af; color: white; border: 1px solid #1767af; border-radius: 3px; }
-  #commit:disabled { opacity: .55; }
-</style>
-<label>最大允许几何偏差（mm） <input id="value" type="number" min="0" step="any"></label>
-<input id="slider" type="range" min="0.000001" max="1" step="any" aria-label="最大允许几何偏差">
-<p id="status" role="status"></p>
-<p id="chain">可逐条定位预览边链。</p>
-<div class="controls" role="group" aria-label="边链与拟合">
-  <button type="button" data-key="9">定位下一条</button>
-  <button type="button" data-key="68">拟合诊断</button>
-  <button type="button" data-key="82" id="recommend">推荐容差</button>
-</div>
-<p id="topology"></p>
-<div class="controls" role="group" aria-label="拓扑审核">
-  <button type="button" data-key="80">上一问题</button>
-  <button type="button" data-key="78">下一问题</button>
-  <button type="button" data-key="84">查看详情</button>
-  <button type="button" data-key="75">保持分离</button>
-  <button type="button" data-key="66">撤销决定</button>
-</div>
-<p id="note">调整容差会重新进行拓扑审核。</p>
-<div class="controls">
-  <button type="button" data-key="13" id="commit" disabled>确认转换</button>
-  <button type="button" data-key="27">取消</button>
-</div>
-<script>
-  const number = document.getElementById('value');
-  const slider = document.getElementById('slider');
-  const status = document.getElementById('status');
-  const commit = document.getElementById('commit');
-  const recommend = document.getElementById('recommend');
-  let timer;
-  let revision = 0;
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>线转弧 · 统一结果预览</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172536;
+      --muted: #66768a;
+      --line: #dce4ec;
+      --panel: #ffffff;
+      --canvas: #f3f6fa;
+      --blue: #1767af;
+      --blue-dark: #10558f;
+      --blue-soft: #eaf3fb;
+      --green: #16835d;
+      --green-soft: #eaf7f1;
+      --amber: #9a6810;
+      --amber-soft: #fff5df;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px;
+      color: var(--ink);
+      background: var(--canvas);
+      font: 13px/1.5 "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    }
+    .shell { max-width: 760px; margin: 0 auto; }
+    .header { display: flex; align-items: center; gap: 12px; margin-bottom: 15px; }
+    .mark {
+      display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 42px;
+      border-radius: 12px; color: white; background: linear-gradient(145deg, #247fc7, #14558f);
+      font-size: 12px; font-weight: 800; letter-spacing: .5px;
+    }
+    h1 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 750; }
+    .subtitle { margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .version {
+      margin-left: auto; padding: 4px 8px; border: 1px solid var(--line);
+      border-radius: 999px; color: #53677c; background: white; font-size: 10px; white-space: nowrap;
+    }
+    .card {
+      margin: 10px 0; padding: 14px 15px; border: 1px solid var(--line);
+      border-radius: 12px; background: var(--panel); box-shadow: 0 2px 8px rgba(25,45,70,.035);
+    }
+    .policy { display: flex; align-items: flex-start; gap: 12px; border-color: #c8dced; background: #f7fbff; }
+    .policy-icon {
+      display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px;
+      border-radius: 10px; color: var(--blue); background: var(--blue-soft); font-size: 17px;
+    }
+    .eyebrow { color: var(--muted); font-size: 10px; letter-spacing: .5px; font-weight: 700; }
+    .policy-title { margin: 2px 0 3px; font-size: 15px; font-weight: 750; }
+    .policy-copy { color: #53677c; font-size: 11px; }
+    .policy-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .tag { padding: 3px 7px; border-radius: 6px; color: #285a80; background: #e9f3fb; font-size: 10px; }
+    .tag.green { color: #17684d; background: var(--green-soft); }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .section-title { font-size: 13px; font-weight: 750; }
+    .section-hint { color: var(--muted); font-size: 10px; }
+    .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .metric { padding: 9px 10px; border-radius: 9px; background: #f6f8fb; }
+    .metric-label { color: var(--muted); font-size: 10px; }
+    .metric-value { margin-top: 1px; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .metric.pass .metric-value { color: var(--green); }
+    .metric.skip .metric-value { color: var(--amber); }
+    #status { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; color: #40566b; background: #f2f6fa; font-size: 11px; }
+    .tolerance-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    label { font-weight: 700; }
+    .number-wrap { display: flex; align-items: center; gap: 6px; }
+    input[type="number"] {
+      width: 100px; padding: 7px 8px; border: 1px solid #cbd7e3; border-radius: 7px;
+      color: var(--ink); background: white; font: inherit; font-variant-numeric: tabular-nums;
+    }
+    .unit { color: var(--muted); font-size: 11px; }
+    input[type="range"] { display: block; width: 100%; margin: 14px 0 4px; accent-color: var(--blue); cursor: pointer; }
+    .range-scale { display: flex; justify-content: space-between; color: #8190a1; font-size: 9px; }
+    .focus-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    #chain { color: #344a60; font-size: 12px; }
+    #topology { margin-top: 8px; padding: 9px 10px; border-left: 3px solid #d69b31; border-radius: 5px; color: #6f531e; background: var(--amber-soft); font-size: 11px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    button {
+      min-height: 32px; padding: 6px 10px; border: 1px solid #cbd7e3; border-radius: 7px;
+      color: #31465b; background: white; font: inherit; font-size: 11px; cursor: pointer;
+      transition: background .12s ease, border-color .12s ease;
+    }
+    button:hover:not(:disabled) { border-color: #83acd0; background: #f4f9fd; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #78b5e6; outline-offset: 2px; }
+    button:disabled { opacity: .45; cursor: default; }
+    button.primary { border-color: var(--blue); color: white; background: var(--blue); font-weight: 750; }
+    button.primary:hover:not(:disabled) { border-color: var(--blue-dark); background: var(--blue-dark); }
+    button.subtle-danger { color: #7d4b4b; }
+    .footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+    .footer-note { max-width: 56%; color: var(--muted); font-size: 10px; }
+    .footer-actions { display: flex; gap: 7px; }
+    .footer-actions button { min-width: 82px; min-height: 36px; }
+    .kbd { padding: 1px 5px; border: 1px solid #d5dfe8; border-radius: 4px; color: #65768a; background: #f7f9fb; font-size: 9px; }
+    @media (max-width: 440px) {
+      body { padding: 12px; }
+      .metrics { gap: 5px; }
+      .metric { padding: 8px; }
+      .footer { align-items: flex-start; flex-direction: column; }
+      .footer-note { max-width: none; }
+      .footer-actions { width: 100%; }
+      .footer-actions button { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <div class="mark" aria-hidden="true">LTA 3</div>
+      <div>
+        <h1>线转弧 · 转换预览</h1>
+        <div class="subtitle">几何拟合、拓扑检查与结果确认</div>
+      </div>
+      <div class="version">R8.3 · TEST</div>
+    </header>
 
-  function showPreview(data) {
-    if (revision !== 0 && data.revision !== revision) return;
-    slider.max = Math.max(Number(slider.max), data.tolerance);
-    slider.min = Math.min(Number(slider.min), data.tolerance);
-    number.value = slider.value = data.tolerance;
-    commit.disabled = data.passed === 0;
-    recommend.disabled = false;
-    status.textContent = data.error || `拟合通过 ${data.passed} 条，跳过 ${data.skipped} 条`;
-  }
+    <section class="card policy" aria-label="统一输出规则">
+      <div class="policy-icon" aria-hidden="true">▦</div>
+      <div>
+        <div class="eyebrow">OUTPUT POLICY</div>
+        <div class="policy-title">所有转换结果统一放入一个组</div>
+        <div class="policy-copy">直线、圆弧、圆、闭合轮廓及复合曲线共用同一个结果组；不按边链或曲线类型拆组，也不创建子组。</div>
+        <div class="policy-tags">
+          <span class="tag">单一结果组</span>
+          <span class="tag green">原始 Edge / Face 保留</span>
+          <span class="tag">一次 Undo / Redo</span>
+        </div>
+      </div>
+    </section>
 
-  function showProgress(message) {
-    status.textContent = message;
-    for (const control of document.querySelectorAll('button, input')) control.disabled = true;
-  }
+    <section class="card" aria-label="拟合统计">
+      <div class="section-head">
+        <div class="section-title">本次拟合统计</div>
+        <div class="section-hint">通过项才会写入结果组</div>
+      </div>
+      <div class="metrics">
+        <div class="metric pass"><div class="metric-label">拟合通过</div><div class="metric-value" id="passed">—</div></div>
+        <div class="metric skip"><div class="metric-label">需要处理</div><div class="metric-value" id="skipped">—</div></div>
+        <div class="metric"><div class="metric-label">结果组</div><div class="metric-value" id="groups">1</div></div>
+      </div>
+      <p id="status" role="status" aria-live="polite">正在读取当前选择并计算拟合结果…</p>
+    </section>
 
-  function showContext(data) {
-    document.getElementById('chain').textContent = data.chain || '可逐条定位预览边链。';
-    document.getElementById('topology').textContent = data.topology;
-  }
+    <section class="card" aria-label="拟合容差">
+      <div class="section-head">
+        <label for="value" class="section-title">最大允许几何偏差</label>
+        <div class="number-wrap">
+          <input id="value" type="number" min="0.000001" max="1" step="any" value="0.1">
+          <span class="unit">mm</span>
+        </div>
+      </div>
+      <input id="slider" type="range" min="0.000001" max="1" step="any" value="0.1" aria-label="最大允许几何偏差">
+      <div class="range-scale"><span>严格 · 0.000001 mm</span><span>宽松 · 1.0 mm</span></div>
+      <div class="controls" role="group" aria-label="拟合工具">
+        <button type="button" data-key="9">定位下一条边链 <span class="kbd">Tab</span></button>
+        <button type="button" data-key="68">拟合诊断 <span class="kbd">D</span></button>
+        <button type="button" data-key="82" id="recommend">推荐容差 <span class="kbd">R</span></button>
+      </div>
+    </section>
 
-  for (const button of document.querySelectorAll('button[data-key]')) {
-    button.addEventListener('click', () => sketchup.action(Number(button.dataset.key)));
-  }
+    <section class="card" aria-label="当前边链和拓扑审核">
+      <div class="section-head">
+        <div class="section-title">边链与拓扑审核</div>
+        <div class="section-hint">不自动焊接真实分支</div>
+      </div>
+      <div class="focus-row"><div id="chain">可逐条定位预览边链。</div></div>
+      <div id="topology">正在读取拓扑审核结果…</div>
+      <div class="controls" role="group" aria-label="拓扑审核操作">
+        <button type="button" data-key="80">上一问题 <span class="kbd">P</span></button>
+        <button type="button" data-key="78">下一问题 <span class="kbd">N</span></button>
+        <button type="button" data-key="84">查看详情 <span class="kbd">T</span></button>
+        <button type="button" data-key="75">保持分离 <span class="kbd">K</span></button>
+        <button type="button" data-key="66">撤销决定 <span class="kbd">B</span></button>
+      </div>
+    </section>
 
-  function requestPreview(value, delay) {
-    clearTimeout(timer);
-    const request = ++revision;
-    sketchup.pending(request);
-    status.textContent = '正在重新拟合…';
-    commit.disabled = recommend.disabled = true;
-    timer = setTimeout(() => sketchup.preview(value, request), delay);
-  }
+    <footer class="footer">
+      <div class="footer-note">原始输入保持不变。确认后仅新增一个结果组；失败会回滚，不留下半成品。</div>
+      <div class="footer-actions">
+        <button type="button" class="subtle-danger" data-key="27">取消 <span class="kbd">Esc</span></button>
+        <button type="button" class="primary" data-key="13" id="commit" disabled>生成统一结果组</button>
+      </div>
+    </footer>
+  </main>
 
-  slider.addEventListener('input', () => {
-    number.value = slider.value;
-    requestPreview(slider.value, 180);
-  });
-  slider.addEventListener('change', () => requestPreview(slider.value, 0));
-  number.addEventListener('change', () => requestPreview(number.value, 0));
-  window.addEventListener('DOMContentLoaded', () => sketchup.ready());
-</script>
+  <script>
+    const number = document.getElementById('value');
+    const slider = document.getElementById('slider');
+    const status = document.getElementById('status');
+    const commit = document.getElementById('commit');
+    const recommend = document.getElementById('recommend');
+    const passed = document.getElementById('passed');
+    const skipped = document.getElementById('skipped');
+    let timer = null;
+    let revision = 0;
+
+    function bridgeAvailable() {
+      return typeof window.sketchup !== 'undefined';
+    }
+
+    function showPreview(data) {
+      if (revision !== 0 && data.revision !== revision) return;
+      const tolerance = Number(data.tolerance);
+      if (Number.isFinite(tolerance) && tolerance > 0) {
+        slider.max = Math.max(Number(slider.max), tolerance);
+        slider.min = Math.min(Number(slider.min), tolerance);
+        number.value = slider.value = tolerance;
+      }
+      passed.textContent = String(data.passed ?? 0);
+      skipped.textContent = String(data.skipped ?? 0);
+      commit.disabled = Number(data.passed) === 0;
+      recommend.disabled = false;
+      status.textContent = data.error || `拟合通过 ${data.passed} 条，待处理 ${data.skipped} 条；通过项将统一写入 1 个结果组。`;
+    }
+
+    function showProgress(message) {
+      status.textContent = message;
+      for (const control of document.querySelectorAll('button, input')) control.disabled = true;
+    }
+
+    function showContext(data) {
+      document.getElementById('chain').textContent = data.chain || '可逐条定位预览边链。';
+      document.getElementById('topology').textContent = data.topology || '未发现需要人工审核的拓扑问题。';
+    }
+
+    function sendAction(key) {
+      if (bridgeAvailable()) window.sketchup.action(Number(key));
+      else status.textContent = '界面预览模式：此按钮将在 SketchUp 插件中执行对应操作。';
+    }
+
+    for (const button of document.querySelectorAll('button[data-key]')) {
+      button.addEventListener('click', () => sendAction(button.dataset.key));
+    }
+
+    function requestPreview(value, delay) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) {
+        status.textContent = '请输入大于零的有限偏差值。';
+        commit.disabled = true;
+        return;
+      }
+      clearTimeout(timer);
+      const request = ++revision;
+      if (bridgeAvailable()) window.sketchup.pending(request);
+      status.textContent = '正在重新拟合并审核拓扑…';
+      commit.disabled = recommend.disabled = true;
+      timer = setTimeout(() => {
+        if (bridgeAvailable()) window.sketchup.preview(String(numeric), request);
+        else {
+          passed.textContent = '—';
+          skipped.textContent = '—';
+          status.textContent = '界面预览模式：连接 SketchUp 后会在此显示真实拟合统计。';
+          recommend.disabled = false;
+        }
+      }, delay);
+    }
+
+    slider.addEventListener('input', () => {
+      number.value = slider.value;
+      requestPreview(slider.value, 180);
+    });
+    slider.addEventListener('change', () => requestPreview(slider.value, 0));
+    number.addEventListener('change', () => {
+      const value = Number(number.value);
+      if (Number.isFinite(value) && value > 0) slider.value = String(value);
+      requestPreview(number.value, 0);
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      if (bridgeAvailable()) window.sketchup.ready();
+      else {
+        passed.textContent = '—';
+        skipped.textContent = '—';
+        document.getElementById('topology').textContent = '拓扑问题会在 SketchUp 中显示具体边、顶点及处理建议。';
+        status.textContent = '界面预览模式：安装并运行插件后，此处显示当前选择的真实拟合结果。';
+      }
+    });
+  </script>
+</body>
 </html>
