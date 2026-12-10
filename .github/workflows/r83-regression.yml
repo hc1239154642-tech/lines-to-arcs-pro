@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: r83-regression-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   r83-regressions:
     runs-on: ubuntu-latest
@@ -90,7 +93,7 @@ jobs:
           cp dist/*.sha256 artifacts/
           cp dist/*.manifest.json artifacts/
           cp dist/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md docs/
-          git rm -f "artifacts/${PACKAGE_BASE}.rbz.sha256" "artifacts/${PACKAGE_BASE}.rbz.manifest.json" || true
+          git rm -f "artifacts/${PACKAGE_BASE}.rbz.sha256" "artifacts/${PACKAGE_BASE}.rbz.manifest.json" 2>/dev/null || true
           python - <<'PY'
           import json, os, re
           from pathlib import Path
@@ -121,6 +124,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add artifacts/*.rbz artifacts/*.sha256 artifacts/*.manifest.json docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md README.md docs/RELEASE_NOTES_R3_TEST_ZH.md
           if ! git diff --cached --quiet; then
-            git commit -m "build(r3): publish CI-verified TEST package"
+            git commit -m "build(r3): publish CI-verified TEST package [skip ci]"
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase "origin/${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
