@@ -125,7 +125,7 @@ class R83CollectorMockTest < Minitest::Test
     refute chain[:accepted]
     assert_equal :branch_topology, chain[:reason]
     assert_match(/度数=3/, chain[:diagnostic_detail])
-    assert_match(/选中边=/, chain[:diagnostic_detail])
+    assert_match(/关联边=/, chain[:diagnostic_detail])
     assert_equal 1, chain[:diagnostic_points].length
   end
 
