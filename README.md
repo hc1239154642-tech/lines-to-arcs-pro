@@ -11,7 +11,7 @@
 - **DXF 几何保留：** 支持 LINE、ARC、CIRCLE、LWPOLYLINE Bulge 的解析与来源信息保留；混合 LINE + ARC 路径可进入复合拟合与原生输出流程。
 - **原生曲线：** 目标输出为可编辑 SketchUp ArcCurve / Circle / Edge 几何，不以显示用折线替代原生曲线。
 - **2D / 3D 拓扑审核：** 检查交叉、T 字、近接和多连接点；使用稳定 Issue ID，明确区分 CONNECT 与 KEEP SEPARATE。未经审核的接触不得自动焊接。
-- **Group / Component 恢复：** 处理实例路径与变换，保护共享 ComponentDefinition，保留来源追溯信息。
+- **统一结果组：** 每次转换批次的全部通过项（普通 Edge、Face 边界、圆弧、闭合轮廓及复合曲线）统一写入一个 Group，不按边链或曲线类型拆组、不创建子组；原始输入保留，单次 Undo / Redo 管理整个结果组。\n- **Group / Component 恢复：** 处理实例路径与变换，保护共享 ComponentDefinition，保留来源追溯信息。
 - **精度与安全：** 以 0.10 mm 为最大误差门禁；不确定或不支持的几何应拒绝处理。恢复操作采用事务保护，并要求验证 Undo / Redo、回滚和保存重开。
 
 > 上述为项目功能范围与当前 R3 集成内容说明。未完成宿主实测的功能不视为已通过生产验收。首次使用请阅读[中文使用说明](docs/USER_GUIDE_ZH.md)，实机门禁见[原始验收清单](docs/LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md)及[R3 当前构建补充说明](docs/R3_CURRENT_HOST_TEST_SUPPLEMENT_ZH.md)。
@@ -23,7 +23,7 @@
 - [中文使用说明](docs/USER_GUIDE_ZH.md)
 - [R3 源码与交付物索引](docs/R3_SOURCE_AND_DELIVERY_INDEX_ZH.md)
 - [R3 测试版发布说明](docs/RELEASE_NOTES_R3_TEST_ZH.md)
-- [LTA-012 闭合轮廓与面边界安全转换说明](docs/LTA012_SELECTED_CLOSED_CONTOUR_FACE_BOUNDARY_BLOCKER_ZH.md)
+- [LTA-012 闭合轮廓与面边界安全转换说明](docs/LTA012_SELECTED_CLOSED_CONTOUR_FACE_BOUNDARY_BLOCKER_ZH.md)\n- [统一结果组转换预览界面 HTML](r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/integration/tolerance_preview.html)
 - [R3 当前构建实机验收补充说明](docs/R3_CURRENT_HOST_TEST_SUPPLEMENT_ZH.md)
 
 ## 当前安装包
