@@ -45,7 +45,7 @@ jobs:
       - name: 3D spatial topology review regression
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_3d.rb
       - name: Collector 25-point contract regression
-        run: ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb
+        run: timeout --signal=TERM --kill-after=15s 300s ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb --verbose
       - name: Bind host checklist to exact source commit
         shell: bash
         run: |
