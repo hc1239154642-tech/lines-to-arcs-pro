@@ -106,11 +106,12 @@ class R83CollectorMockTest < Minitest::Test
   end
 
   def test_closed_circle_128_edge_loop_is_collected
-    model = Sketchup::Model.new
-    points = circle_points(radius: 300.0, segments: 128)
-    edges, = closed_loop(points, model)
-    chain = Timeout.timeout(5) do
-      LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    model, edges, chain = Timeout.timeout(5) do
+      fixture_model = Sketchup::Model.new
+      points = circle_points(radius: 300.0, segments: 128)
+      fixture_edges, = closed_loop(points, fixture_model)
+      collected = LinesToArcs3::SketchUpCollector.collect_selection(fixture_edges, model: fixture_model).first
+      [fixture_model, fixture_edges, collected]
     end
     assert chain[:accepted], chain.inspect
     assert_equal :closed, chain[:topology]
@@ -127,20 +128,21 @@ class R83CollectorMockTest < Minitest::Test
   end
 
   def test_face_boundary_96_edge_circle_is_classified_copy_only
-    model = Sketchup::Model.new
-    points = circle_points(radius: 150.0, segments: 96)
-    edges, = closed_loop(points, model)
-    face = Sketchup::Face.new
-    edges.each { |edge| edge.faces << face }
-    chain = Timeout.timeout(5) do
-      LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    model, edges, face, chain = Timeout.timeout(5) do
+      fixture_model = Sketchup::Model.new
+      points = circle_points(radius: 150.0, segments: 96)
+      fixture_edges, = closed_loop(points, fixture_model)
+      fixture_face = Sketchup::Face.new
+      fixture_edges.each { |edge| edge.faces << fixture_face }
+      collected = LinesToArcs3::SketchUpCollector.collect_selection(fixture_edges, model: fixture_model).first
+      [fixture_model, fixture_edges, fixture_face, collected]
     end
     assert chain[:accepted], chain.inspect
     assert chain[:copy_only], chain.inspect
     assert_includes chain[:copy_only_reasons], :face_boundary_protected
     assert_equal 96, chain[:source_edges].length
-    assert chain[:source_edges].all?(&:valid?)
-    assert chain[:source_edges].all? { |edge| edge.faces.include?(face) }
+    assert edges.all?(&:valid?)
+    assert edges.all? { |edge| edge.faces.include?(face) }
   end
 
   def test_face_boundary_96_point_circle_fit_is_certified
