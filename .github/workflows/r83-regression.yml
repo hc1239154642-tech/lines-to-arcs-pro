@@ -59,6 +59,8 @@ jobs:
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_session.rb
       - name: 3D spatial topology review regression
         run: ruby -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_r83_topology_review_3d.rb
+      - name: Unified output safety, idempotence and metadata regressions
+        run: ruby tests/r83/test_batch_output_safety.rb
       - name: Collector 25-point contract regression
         run: timeout --signal=TERM --kill-after=10s 60s ruby -I tests/r83/support -I r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/lib tests/r83/test_collector_mock.rb --verbose
       - name: Bind host checklist to exact source commit

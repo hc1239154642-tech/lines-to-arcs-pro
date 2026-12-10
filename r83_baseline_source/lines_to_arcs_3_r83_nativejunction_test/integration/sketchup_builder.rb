@@ -7,6 +7,7 @@ require 'json'
 require_relative '../lib/lines_to_arcs3/curve_sampler'
 require_relative 'geometry_integrity'
 require_relative 'sketchup_collector'
+require_relative '../lib/lines_to_arcs3/batch_output_safety'
 
 module LinesToArcs3
   module SketchUpBuilder
@@ -502,7 +503,9 @@ module LinesToArcs3
       target_entities = model.active_entities
       assert_mutation_context_safe!(target_entities, path: model.active_path || [])
       target_transform = model.respond_to?(:edit_transform) ? model.edit_transform : Geom::Transformation.new
+      BatchOutputSafety.assert_separate_endpoints_safe!(records)
       seen_sources = {}
+      error_bounds = []
       snapshots = records.map do |record|
         edges = record.fetch(:source_edges)
         source_entities = record.fetch(:entities)
@@ -512,7 +515,7 @@ module LinesToArcs3
         assert_single_chain_connected!(edges)
         reason = SketchUpCollector.curve_protection_reason(edges)
         raise reason.to_s if reason
-        preflight_total_budget!(record.fetch(:fit), tolerance_mm: tolerance_mm)
+        error_bounds << preflight_total_budget!(record.fetch(:fit), tolerance_mm: tolerance_mm)
         edges.each do |edge|
           id = GeometryIntegrity.identity(edge)
           raise 'duplicate source Edge among copy candidates' if seen_sources[id]
@@ -529,6 +532,16 @@ module LinesToArcs3
         snapshot_attributes(edges)
       end
       expected_integrity&.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
+      result_metadata = BatchOutputSafety.build_metadata(model, records, target_transform,
+        tolerance_mm: tolerance_mm, error_bounds_mm: error_bounds)
+      duplicate_group = target_entities.grep(Sketchup::Group).find do |candidate|
+        candidate.get_attribute('LinesToArcs3 Result', 'input_fingerprint_sha256') ==
+          result_metadata[:input_fingerprint_sha256]
+      end
+      if duplicate_group
+        duplicate_id = GeometryIntegrity.identity(duplicate_group)
+        raise "检测到相同输入已经生成结果组（persistent_id=#{duplicate_id}）；未创建重复结果。"
+      end
       context = capture_edit_context(model)
       started = model.start_operation('线转弧 · 非破坏性曲线副本', true)
       raise 'cannot begin non-destructive copy operation' unless started
@@ -545,7 +558,11 @@ module LinesToArcs3
                             records.sum { |record| record[:source_edges].length })
         group.set_attribute('LinesToArcs3 Output', 'copy_only_reasons_json',
           JSON.generate(records.flat_map { |record| Array(record[:copy_only_reasons]) }.uniq))
+        result_metadata.each { |key, value| group.set_attribute('LinesToArcs3 Result', key.to_s, value) }
+        group.set_attribute('LinesToArcs3 Result', 'result_group_persistent_id',
+                            GeometryIntegrity.identity(group))
         created = []
+        created_by_chain = []
         records.each_with_index do |record, index|
           new_edges = create(group.entities, record.fetch(:fit),
             tolerance_mm: tolerance_mm, transform: target_transform, budget_prechecked: true)
@@ -563,12 +580,14 @@ module LinesToArcs3
             edge.set_attribute('LinesToArcs3 Output', 'source_unchanged', true)
           end
           created.concat(new_edges)
+          created_by_chain << new_edges
           yield(index + 1) if block_given?
           if ENV['LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT'].to_s == '1'
             raise 'injected copy-only failure after output creation'
           end
         end
         raise 'unified output Edge invalidated during batch creation' unless created.all?(&:valid?)
+        BatchOutputSafety.assert_output_separate_vertex_identity!(created_by_chain)
         raise 'created Edge escaped the unified output Group' unless
           created.all? { |edge| edge.parent == group.entities.parent }
         raise 'unified output Group contains nested Groups' unless group.entities.grep(Sketchup::Group).empty?
