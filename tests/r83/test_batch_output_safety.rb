@@ -115,6 +115,12 @@ class R83BatchOutputSafetyTest < Minitest::Test
     assert_equal '{"line":1}', meta[:output_types_json]
     assert_equal [[7]], JSON.parse(meta[:source_edge_ids_json])
     assert_match(/\A[0-9a-f]{64}\z/, meta[:input_fingerprint_sha256])
+    assert_equal 'R8.4', meta[:algorithm_version]
+    assert_equal [[7]], JSON.parse(meta[:source_edge_ids_json])
+    assert_equal [[]], JSON.parse(meta[:source_contexts_json])
+    assert_equal 1, JSON.parse(meta[:transform_matrices_json]).length
+    assert_equal 1, JSON.parse(meta[:fit_parameters_json]).length
+    assert_equal [[7]], JSON.parse(meta[:source_info_json]).map { |item| item['source_edge_ids'] }
   end
 
   def test_post_write_guard_rejects_shared_native_vertex_between_chains
@@ -185,6 +191,34 @@ class R83BatchOutputSafetyTest < Minitest::Test
       )[:input_fingerprint_sha256]
     end
     refute_equal hashes[0], hashes[1]
+  end
+
+
+
+  def test_different_instance_paths_do_not_bypass_world_endpoint_collision
+    one = Struct.new(:persistent_id).new(901)
+    two = Struct.new(:persistent_id).new(902)
+    first = record(id:1,a:[0.0,0.0,0.0],b:[10.0,0.0,0.0],path:[one])
+    second = record(id:2,a:[10.0,0.0,0.0],b:[10.0,10.0,0.0],path:[two])
+    error = assert_raises(ArgumentError) do
+      LinesToArcs3::BatchOutputSafety.assert_separate_endpoints_safe!([first,second])
+    end
+    assert_match(/coincide within/,error.message)
+  end
+
+  def test_fingerprint_is_independent_of_record_order
+    model = Model.new('model-guid')
+    first_path = Struct.new(:persistent_id).new(1001)
+    second_path = Struct.new(:persistent_id).new(1002)
+    first = record(id:1,a:[0.0,0.0,0.0],b:[10.0,0.0,0.0],path:[first_path])
+    second = record(id:2,a:[100.0,0.0,0.0],b:[110.0,0.0,0.0],path:[second_path])
+    a = LinesToArcs3::BatchOutputSafety.build_metadata(
+      model,[first,second],identity_transform,tolerance_mm:0.1,error_bounds_mm:[0.0,0.0]
+    )[:input_fingerprint_sha256]
+    b = LinesToArcs3::BatchOutputSafety.build_metadata(
+      model,[second,first],identity_transform,tolerance_mm:0.1,error_bounds_mm:[0.0,0.0]
+    )[:input_fingerprint_sha256]
+    assert_equal a,b
   end
 
 
