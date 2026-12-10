@@ -3,7 +3,7 @@
 - 等级：P0 / 阻断
 - 基线：Lines To Arcs 3.0.0-beta.12 R8.3
 - 目标宿主：SketchUp 2026 / Ruby 3.2
-- 状态：源码整改已提交；GitHub Actions Run `48593218061` 全步骤 PASS；SketchUp 2026 Windows 宿主验收 NOT RUN
+- 状态：闭合轮廓与面边界基础整改已有旧批次 CI 证据；全局统一结果组改造已提交新源码，当前 CI 与 SketchUp 2026 Windows 宿主验收待完成；旧 R3 RBZ 不包含本次统一结果组改造
 - 证据边界：用户截图所述的“拟合通过 0、跳过 2”是缺陷现象证据；根因以 R8.3 源码审查结果为准。
 
 ## 1. 复现现象
@@ -22,7 +22,7 @@
 
 1. 闭合环分类：简单闭合链按闭环处理。对含树状短枝的分支连通分量执行迭代叶剥离；只有剩余核心是单一、每个顶点度数均为 2 的简单环时，才提取该环。
 2. 分支保护：提取出的环仅作为独立副本输出；剥离的分支边保留原状并单独报告。T 形分支、弦连接、多环相交等复杂核心继续拒绝，不放宽分支保护。
-3. 面边界保护：Face 边界只允许复制到独立 Group，不在原 Entities 中删除、替换或重接边。原 Face、边、面积、材质、属性和邻接关系必须保持。
+3. 统一输出组：所有通过拟合和拓扑审核的候选，无论是否关联 Face、是否来自 Group / Component、属于直线/圆弧/闭合轮廓/复合曲线，全部写入同一个结果 Group；不按边链、类型或来源拆组，不创建子组。原始 Edge、Face、分支连接、组件定义和属性全部保留。
 4. 端点与拟合：原有严格端点约束、拟合误差上限及原生实体校验不变；不以增大容差换取通过。
 5. 诊断与交互：显示 Vertex persistent_id、度数、关联 Edge persistent_id 与两端顶点、Face persistent_id 和世界坐标定位点。没有候选时明确说明拓扑阻断，不再建议通过调容差解决。
 
@@ -30,12 +30,12 @@
 
 - 矩形闭合轮廓：闭环识别、Hybrid composite 拟合、闭合端点及误差。
 - 圆形闭合轮廓：闭环识别、原生 closed circle 拟合。
-- 带 Face 的圆形边界：只走非破坏性副本，原 Face 和边保持。
+- 带 Face 的圆形边界：与普通折线、弧线共同进入唯一结果 Group；原 Face 和边保持。
 - 闭环加一个树状分支短枝：只提取简单环副本，分支边保持并诊断。
 - 无环 T 形分支：继续拒绝并定位真实分支顶点。
 - 闭环与不连通分支同时选中：各连通分量独立分类。
 - 副本创建故障注入：无残留输出 Group，源几何快照不变。
-- Undo / Redo：只撤销或恢复副本 Group，不影响源 Face / Edge。
+- 混合批次：至少一条普通无 Face 圆弧链 + 一条 Face 边界矩形，共用一个输出 Group；输出 Edge 全部归属同一 Group，且没有嵌套 Group / Component。\n- Undo / Redo：一次撤销或恢复整个唯一结果 Group，不影响源 Face / Edge。
 
 ## 5. 验收门槛
 
@@ -62,12 +62,12 @@
 
 1. Collector 只读取得有序源点、源 Edge / Face 标识和完整实例变换；原始边与面不改动。
 2. HybridEngine 对源点拟合并出具严格误差证书；复合结果逐段保留 LINE / ARC 类型、端点锁定和误差上界。
-3. 在当前活动编辑上下文的 `model.active_entities` 中创建一个独立 Group。根据 `model.edit_transform` 将世界坐标拟合结果变换回活动编辑上下文坐标。
+3. 每次转换批次在当前活动编辑上下文的 `model.active_entities` 中只创建一个独立 Group。根据 `model.edit_transform` 将所有来源上下文的世界坐标拟合结果统一变换回活动编辑上下文坐标。
 4. 在新 Group 内重建输出：LINE 使用 `Entities#add_line`，开放 ARC 使用 `Entities#add_arc`，闭合圆使用 `Entities#add_circle`；复合曲线逐段创建并逐项回读验证。圆弧必须回读为 `Sketchup::ArcCurve`，不能以普通折线替代。
-5. 输出边写入来源追溯与精度预算；校验 Group、输出 Edge、源 Face / Edge 完整性后，在同一个 SketchUp Operation 中提交。
-6. 任一阶段失败执行 `abort_operation`；成功后一次 Undo 移除输出 Group，Redo 恢复输出 Group。原 Face、原 Edge 始终保留。
+5. 所有输入链直接写入同一个 `group.entities`，不创建每条链或每种曲线的子组；输出边写入来源追溯与精度预算，并校验每条输出 Edge 均属于唯一 Group。再校验源 Face / Edge 完整性后，在同一个 SketchUp Operation 中提交。
+6. 任一阶段失败执行 `abort_operation`；成功后一次 Undo 移除唯一输出 Group，Redo 恢复整个 Group。所有来源 Face、Edge 和容器始终保留。
 
-因此，“复制”指在新 Group 中按拟合结果重建一份独立的目标几何，不复用或删除原始 Edge。普通非面边界仍走原位替换事务；只有面边界、外部连接点或可安全剥离的闭环分支走独立 Group 输出。
+因此，“转换”统一采用非破坏性结果组输出：普通无面边界的 Edge 不再走原位替换事务，面边界也不再拥有特殊的单独结果组。每个成功批次只创建一个结果 Group；所有通过项共享该组，原始输入不复用、不删除、不重接。
 
 **最小矩形边界补充：** 四条直线 Edge 的矩形只有 4 个唯一顶点和 1 个闭合回返点。该输入必须直接识别为多边形闭环，并允许强制角点分段中的单 Edge 直线段由两个端点定义；这不降低拟合精度，也不改变圆弧候选的最小点数与认证门槛。
 
@@ -80,3 +80,20 @@
 - 面边界矩形：新增 Collector copy-only 测试，以及 SketchUp 2026 宿主脚本中的独立 Group 重建、源 Face / Edge 完整性和 Undo / Redo 测试。
 - 测试包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`；227,881 bytes；SHA-256：`76644019ff8985a10ee93d3c98bae9d20024800456d2090467b228dce27b5db5`；Manifest 与 SHA 文件一致。
 - **未完成边界：** CI 只做静态、模拟和自动回归；新 Group 在真实 SketchUp 2026 中的坐标、Face 保留、ArcCurve 回读、事务回滚、Undo / Redo 和保存重开仍需运行随包宿主脚本，当前均不得标记 PASS。
+
+## 11. 全局统一结果组（本次新增整改）
+
+用户明确要求：转换后的所有线必须在一个组内，不能只有面边界结果进入组，也不能按边链或曲线类型生成多个组。此前代码存在路径分叉：普通输入调用 `replace_batch_transactionally` 在原 Entities 原位创建；只要批次中出现 Face 边界等 copy-only 候选，才改走一个新 Group。该分叉导致普通批次没有统一结果组，混合批次行为也依赖是否存在面边界。
+
+本次将预览通过项统一标记为结果组输出，所有候选均调用同一批次 Group Builder。Builder 在活动编辑上下文只创建一次 Group，逐条把每个 fit 写入该组的 `group.entities`，并增加以下硬校验：
+
+- 根级新增 Group 数量必须恰好为 1。
+- 所有输出 Edge 的 parent 必须是该 Group。
+- 结果组内部不得出现嵌套 Group 或 ComponentInstance。
+- 源 Edge / Face / 容器保持不变，预览快照需在提交前后核对。
+- 故障注入时整次 Operation 回滚，不留下空组或部分结果。
+- 成功后一次 Undo / Redo 对应整个结果组。
+
+宿主验收新增 `test_all_converted_chains_share_one_output_group`：将普通开放圆弧链与 Face 边界矩形放进同一批次，验证二者都进入同一个 Group、无子组、源几何不变、故障回滚和 Undo / Redo。该测试需在 SketchUp 2026 实际运行；CI 只会检查脚本、语法和构建门禁，不会替代宿主执行。
+
+本次源码变更已提交至 PR #8；当前新构建 CI 尚未完成。此前 `9256e0a9` 对应的 RBZ 不含本次统一结果组改造，不应作为本项需求的验收包。
