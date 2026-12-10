@@ -29,11 +29,11 @@
 ## 当前安装包
 
 - [直接下载 R3 TEST RBZ](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz)
-- SHA-256：`ede014c358f1d49f83f5ae6b31eb07c13d1c0b8a6c71c195ce7cd005ac5d9b33`
+- SHA-256：`c8e403e80252dcfb81797b19d916177ccbc2fc05a8756ac05662a81b4b059ae6`
 - [SHA-256 校验文件](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.sha256)
 - [构建 Manifest](https://raw.githubusercontent.com/hc1239154642-tech/lines-to-arcs-pro/refs/heads/feature/lta011-dxf-recovery-r83/artifacts/Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.manifest.json)
 
-安装包对应源码提交：`8855da7e8cc75826e7ab32634482049d45d12de4`。
+安装包对应源码提交：`5ed851c9df0ac99631e23308c6641d8b7456a71e`。
 
 ## 安装
 
@@ -69,7 +69,7 @@ Ruby 回归命令及构建身份检查以 `.github/workflows/r83-regression.yml`
 ## 发布状态与验收边界
 
 - R3 RBZ 已完成包内条目回读及 CRC32 检查；该检查只证明 ZIP 制品结构可读。
-- 最近一次 GitHub Actions：[成功运行 48596195416](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/48596195416)；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。
+- 最近一次 GitHub Actions：[成功运行 48596673110](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/48596673110)；完整 Python / Ruby / 构建回归通过。SketchUp 宿主验收仍待执行。
 - SketchUp 2026 Windows 宿主验收尚未完成。ArcCurve / Circle / Vertex、DXF 来源追溯、Group / Component、事务回滚、Undo / Redo、保存重开仍需按清单实测。
 - 在 CI 真实运行通过、P0 与事务/保存门禁关闭、独立复审和 SketchUp 2026 Windows 实机验收完成之前，版本保持 `TEST ONLY`，不发布 Stable。
 
