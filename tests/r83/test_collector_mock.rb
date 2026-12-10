@@ -97,30 +97,35 @@ class R83CollectorMockTest < Minitest::Test
     assert chain[:source_edges].all? { |edge| edge.faces.include?(face) }
   end
 
-  def test_closed_circle_is_collected_and_fits_native_circle
-    model = Sketchup::Model.new
-    radius = 300.0
-    points = (0...128).map do |index|
-      angle = 2.0 * Math::PI * index / 128.0
+  def circle_points(radius:, segments:)
+    (0...segments).map do |index|
+      angle = 2.0 * Math::PI * index / segments
       [radius * Math.cos(angle), radius * Math.sin(angle), 0.0]
     end
+  end
+
+  def test_closed_circle_128_edge_loop_is_collected
+    model = Sketchup::Model.new
+    points = circle_points(radius: 300.0, segments: 128)
     edges, = closed_loop(points, model)
     chain = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
     assert chain[:accepted], chain.inspect
     assert_equal :closed, chain[:topology]
-    fit = LinesToArcs3::EqualChordArcFit.fit(chain[:points], tolerance_mm: 0.10)
+    assert_equal 128, chain[:source_edges].length
+    assert_equal 129, chain[:points].length
+  end
+
+  def test_equal_chord_fit_accepts_128_point_closed_circle
+    points = circle_points(radius: 300.0, segments: 128)
+    fit = LinesToArcs3::EqualChordArcFit.fit(points + [points.first], tolerance_mm: 0.10)
     assert fit && fit[:accepted], fit.inspect
     assert_equal :closed_circle, fit[:model_type]
     assert_operator fit[:max_error], :<=, 0.10
   end
 
-  def test_face_boundary_loop_is_fitted_only_as_non_destructive_copy
+  def test_face_boundary_96_edge_circle_is_classified_copy_only
     model = Sketchup::Model.new
-    radius = 150.0
-    points = (0...96).map do |index|
-      angle = 2.0 * Math::PI * index / 96.0
-      [radius * Math.cos(angle), radius * Math.sin(angle), 0.0]
-    end
+    points = circle_points(radius: 150.0, segments: 96)
     edges, = closed_loop(points, model)
     face = Sketchup::Face.new
     edges.each { |edge| edge.faces << face }
@@ -128,11 +133,17 @@ class R83CollectorMockTest < Minitest::Test
     assert chain[:accepted], chain.inspect
     assert chain[:copy_only], chain.inspect
     assert_includes chain[:copy_only_reasons], :face_boundary_protected
-    fit = LinesToArcs3::EqualChordArcFit.fit(chain[:points], tolerance_mm: 0.10)
-    assert fit && fit[:accepted], fit.inspect
-    assert_equal :closed_circle, fit[:model_type]
+    assert_equal 96, chain[:source_edges].length
     assert chain[:source_edges].all?(&:valid?)
     assert chain[:source_edges].all? { |edge| edge.faces.include?(face) }
+  end
+
+  def test_face_boundary_96_point_circle_fit_is_certified
+    points = circle_points(radius: 150.0, segments: 96)
+    fit = LinesToArcs3::EqualChordArcFit.fit(points + [points.first], tolerance_mm: 0.10)
+    assert fit && fit[:accepted], fit.inspect
+    assert_equal :closed_circle, fit[:model_type]
+    assert_operator fit[:max_error], :<=, 0.10
   end
 
   def test_closed_loop_with_selected_branch_spur_recovers_only_cycle_as_copy
