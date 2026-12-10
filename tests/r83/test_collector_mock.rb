@@ -69,8 +69,8 @@ class R83CollectorMockTest < Minitest::Test
     chain = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
     assert chain[:accepted], chain.inspect
     assert_equal :closed, chain[:topology]
-    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
-    assert fit[:accepted], fit.inspect
+    fit = LinesToArcs3::EqualChordArcFit.fit(chain[:points], tolerance_mm: 0.10)
+    assert fit && fit[:accepted], fit.inspect
     assert_equal :closed_circle, fit[:model_type]
     assert_operator fit[:max_error], :<=, 0.10
   end
@@ -89,8 +89,8 @@ class R83CollectorMockTest < Minitest::Test
     assert chain[:accepted], chain.inspect
     assert chain[:copy_only], chain.inspect
     assert_includes chain[:copy_only_reasons], :face_boundary_protected
-    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
-    assert fit[:accepted], fit.inspect
+    fit = LinesToArcs3::EqualChordArcFit.fit(chain[:points], tolerance_mm: 0.10)
+    assert fit && fit[:accepted], fit.inspect
     assert_equal :closed_circle, fit[:model_type]
     assert chain[:source_edges].all?(&:valid?)
     assert chain[:source_edges].all? { |edge| edge.faces.include?(face) }
