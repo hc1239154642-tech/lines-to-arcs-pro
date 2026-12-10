@@ -278,7 +278,7 @@ module LinesToArcs3
 
     def show_tolerance_panel
       return @tolerance_panel[:dialog].bring_to_front if @tolerance_panel
-      dialog = UI::HtmlDialog.new(dialog_title: '线转弧 · 转换预览', width: 455, height: 420,
+      dialog = UI::HtmlDialog.new(dialog_title: '线转弧 · 统一结果组预览', width: 560, height: 680,
                                   style: UI::HtmlDialog::STYLE_DIALOG)
       panel = {dialog: dialog, owner: self, pending: false}
       @tolerance_panel = panel
