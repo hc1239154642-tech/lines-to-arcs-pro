@@ -2,8 +2,20 @@ name: R83 source regressions and TEST RBZ
 on:
   push:
     branches: [main, fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
+    paths:
+      - 'r83_baseline_source/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/r83-regression.yml'
+      - 'requirements*.txt'
   pull_request:
     branches: [main, fix/r83-baseline-source-recovery, feature/lta011-dxf-recovery-r83]
+    paths:
+      - 'r83_baseline_source/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/r83-regression.yml'
+      - 'requirements*.txt'
   workflow_dispatch:
 permissions:
   contents: write
