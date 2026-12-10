@@ -130,8 +130,12 @@ with zipfile.ZipFile(BASELINE) as old:
 collector_test_source = (ROOT / "tests" / "r83" / "test_collector_mock.rb").read_text(encoding="utf-8")
 required_collector_cases = (
     "test_closed_rectangle_is_collected_as_one_closed_chain_and_hybrid_fits",
-    "test_closed_circle_is_collected_and_fits_native_circle",
-    "test_face_boundary_loop_is_fitted_only_as_non_destructive_copy",
+    "test_minimal_four_edge_rectangle_fits_four_endpoint_locked_lines",
+    "test_minimal_four_edge_face_boundary_rectangle_is_copy_only_and_fits",
+    "test_closed_circle_128_edge_loop_is_collected",
+    "test_equal_chord_fit_accepts_128_point_closed_circle",
+    "test_face_boundary_96_edge_circle_is_classified_copy_only",
+    "test_face_boundary_96_point_circle_fit_is_certified",
     "test_closed_loop_with_selected_branch_spur_recovers_only_cycle_as_copy",
     "test_real_t_branch_is_rejected_with_vertex_and_edge_diagnostics",
     "test_disconnected_closed_loop_is_not_poisoned_by_separate_branch_component",
@@ -142,8 +146,14 @@ if missing_collector_cases:
 
 HOST_TEST = ROOT / "tests" / "r83" / "R83_HOST_ACCEPTANCE_SKETCHUP_2026.rb"
 if not HOST_TEST.is_file(): raise SystemExit("SketchUp 2026 host acceptance script missing")
-if "test_face_boundary_copy_only_conversion" not in HOST_TEST.read_text(encoding="utf-8"):
-    raise SystemExit("LTA-012 face-boundary host acceptance case missing")
+host_test_source = HOST_TEST.read_text(encoding="utf-8")
+required_host_cases = (
+    "test_face_boundary_copy_only_conversion",
+    "test_four_edge_face_boundary_rectangle_copy_only_conversion",
+)
+missing_host_cases = [name for name in required_host_cases if name not in host_test_source]
+if missing_host_cases:
+    raise SystemExit("LTA-012 face-boundary host acceptance cases missing: " + ", ".join(missing_host_cases))
 CHECKLIST = ROOT / "docs" / "LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md"
 if not CHECKLIST.is_file(): raise SystemExit("R3 first-host test checklist missing")
 checklist_sha = sha256(CHECKLIST.read_bytes())
