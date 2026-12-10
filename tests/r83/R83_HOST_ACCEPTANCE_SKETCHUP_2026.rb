@@ -634,18 +634,57 @@ module LTA_R83_HostAcceptance
     assert!(fingerprint.match?(/\A[0-9a-f]{64}\z/),'fingerprint metadata invalid')
     transforms=JSON.parse(group.get_attribute(result_dict,'transform_matrices_json').to_s)
     assert!(transforms.length==3,'per-chain transform metadata incomplete')
-    # Verify world-space endpoint placement for every generated Edge.
+    # Read back every metadata field against the exact source records.
+    source_ids=JSON.parse(group.get_attribute(result_dict,'source_edge_ids_json').to_s)
+    contexts=JSON.parse(group.get_attribute(result_dict,'source_contexts_json').to_s)
+    transforms=JSON.parse(group.get_attribute(result_dict,'transform_matrices_json').to_s)
+    fit_parameters=JSON.parse(group.get_attribute(result_dict,'fit_parameters_json').to_s)
+    source_info=JSON.parse(group.get_attribute(result_dict,'source_info_json').to_s)
+    output_types=JSON.parse(group.get_attribute(result_dict,'output_types_json').to_s)
+    assert!(source_ids.length==records.length && contexts.length==records.length &&
+            transforms.length==records.length && fit_parameters.length==records.length &&
+            source_info.length==records.length,
+            'result Group metadata arrays do not match the input chain count')
+    records.each_with_index do |row,index|
+      expected_ids=row[:source_edges].map(&:persistent_id).sort
+      assert!(source_ids[index].sort==expected_ids &&
+              source_info[index]['source_edge_ids'].sort==expected_ids,
+              "source Edge persistent_id metadata mismatch for chain #{index+1}")
+      expected_context=row[:path].map(&:persistent_id)
+      assert!(contexts[index]==expected_context &&
+              source_info[index]['context_path_ids']==expected_context,
+              "source instance path metadata mismatch for chain #{index+1}")
+      assert!(transforms[index]['source']==row[:transform].to_a &&
+              transforms[index]['output_context']==model.edit_transform.to_a,
+              "source/output transform metadata mismatch for chain #{index+1}")
+      assert!(fit_parameters[index]['model_type']==row[:fit][:model_type].to_s &&
+              fit_parameters[index]['algorithm']==row[:fit][:algorithm].to_s,
+              "fit parameter metadata mismatch for chain #{index+1}")
+    end
+    assert!(output_types=={'line'=>3},'output type counts metadata mismatch')
+    assert!(group.get_attribute(result_dict,'max_error_bound_mm').is_a?(Numeric),
+            'maximum error bound metadata missing')
+    # Verify both native endpoints in world coordinates; checking only Edge.start
+    # can miss a malformed or truncated output segment.
     records.zip(output_edges).each do |row,edge|
-      expected=row[:fit][:start_point]
-      actual=edge.start.position
-      actual_mm=[actual.x.to_mm,actual.y.to_mm,actual.z.to_mm]
-      reverse=row[:fit][:end_point]
-      direct_error=LinesToArcs3::SpatialMath.distance(actual_mm,expected)
-      reverse_error=LinesToArcs3::SpatialMath.distance(actual_mm,reverse)
-      assert!([direct_error,reverse_error].min<=0.001,
-              'output coordinates do not match the transformed world-space fit')
+      actual_start=[edge.start.position.x.to_mm,edge.start.position.y.to_mm,edge.start.position.z.to_mm]
+      actual_end=[edge.end.position.x.to_mm,edge.end.position.y.to_mm,edge.end.position.z.to_mm]
+      expected_start=row[:fit][:start_point]
+      expected_end=row[:fit][:end_point]
+      direct=LinesToArcs3::SpatialMath.distance(actual_start,expected_start)<=0.001 &&
+        LinesToArcs3::SpatialMath.distance(actual_end,expected_end)<=0.001
+      reverse=LinesToArcs3::SpatialMath.distance(actual_start,expected_end)<=0.001 &&
+        LinesToArcs3::SpatialMath.distance(actual_end,expected_start)<=0.001
+      assert!(direct || reverse,
+              'both output endpoints do not match the transformed world-space fit')
     end
     before_repeat=entities.grep(Sketchup::Group).map(&:persistent_id).sort
+    existing_output_snapshot=output_edges.map do |edge|
+      [edge.persistent_id,edge.start.position.to_a,edge.end.position.to_a]
+    end.sort_by(&:first)
+    source_snapshot=records.flat_map { |row| row[:source_edges] }.uniq.map do |edge|
+      [edge.persistent_id,edge.start.position.to_a,edge.end.position.to_a]
+    end.sort_by(&:first)
     duplicate_error=nil
     begin
       LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(model,records,tolerance_mm:0.10)
@@ -656,6 +695,15 @@ module LTA_R83_HostAcceptance
             'repeated source batch created a duplicate result')
     assert!(entities.grep(Sketchup::Group).map(&:persistent_id).sort==before_repeat,
             'duplicate rejection changed result Group inventory')
+    assert!(output_edges.all?(&:valid?) &&
+            output_edges.map { |edge| [edge.persistent_id,edge.start.position.to_a,edge.end.position.to_a] }
+              .sort_by(&:first)==existing_output_snapshot,
+            'duplicate rejection modified the existing result Group geometry')
+    current_source_snapshot=records.flat_map { |row| row[:source_edges] }.uniq.map do |edge|
+      [edge.persistent_id,edge.start.position.to_a,edge.end.position.to_a]
+    end.sort_by(&:first)
+    assert!(current_source_snapshot==source_snapshot,
+            'duplicate rejection modified original source Edge geometry')
     {nested_component_contexts:2,mixed_group_contexts:1,rotation:true,mirror:true,
      nonuniform_scale:true,one_result_group:true,duplicate_blocked:true,output_edges:output_edges.length}
   ensure
