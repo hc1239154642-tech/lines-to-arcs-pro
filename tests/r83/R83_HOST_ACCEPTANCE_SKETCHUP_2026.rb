@@ -526,6 +526,103 @@ module LTA_R83_HostAcceptance
     end
   end
 
+  # Every accepted chain type, including ordinary non-face Edges and
+  # protected Face boundaries, must be written into exactly one root Group.
+  # No chain-specific or curve-type-specific child Groups are permitted.
+  def test_all_converted_chains_share_one_output_group(model)
+    entities = model.active_entities
+    radius = 500.mm
+    arc_points = (0..32).map do |index|
+      angle = (Math::PI / 2.0) * index / 32.0
+      Geom::Point3d.new(2400.mm + radius * Math.cos(angle), radius * Math.sin(angle), 0)
+    end
+    plain_edges = arc_points.each_cons(2).map { |a, b| entities.add_line(a, b) }
+    corners = [
+      Geom::Point3d.new(0, 0, 0),
+      Geom::Point3d.new(1200.mm, 0, 0),
+      Geom::Point3d.new(1200.mm, 800.mm, 0),
+      Geom::Point3d.new(0, 800.mm, 0)
+    ]
+    face = entities.add_face(corners)
+    assert!(face && face.valid?, 'could not create mixed-batch Face fixture')
+    face_edges = face.edges.dup
+    source_edges = plain_edges + face_edges
+    chains = LinesToArcs3::SketchUpCollector.collect_selection(source_edges, model: model)
+      .select { |entry| entry[:accepted] }
+    assert!(chains.length == 2, "mixed batch did not produce two accepted chains: #{chains.length}")
+    fits = chains.map do |chain|
+      fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
+      assert!(fit[:accepted], "mixed batch fit failed: #{fit.inspect}")
+      fit
+    end
+    assert!(fits.any? { |fit| fit[:model_type] == :arc }, 'ordinary unprotected arc input was not fitted')
+    assert!(fits.any? { |fit| fit[:model_type] == :composite }, 'Face-boundary rectangle was not fitted as a composite')
+    records = chains.zip(fits).map do |chain, fit|
+      vertices = chain[:source_edges].flat_map { |edge| [edge.start, edge.end] }.uniq
+      chain.merge(fit: fit, copy_only: !!chain[:copy_only], source_vertices: vertices,
+        source_vertex_positions: vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
+    end
+    snapshot = LinesToArcs3::GeometryIntegrity.snapshot_context(entities, source_edges)
+    integrity = {entities => snapshot}
+    groups_before = entities.grep(Sketchup::Group).map(&:persistent_id).sort
+    before_face_area = face.area
+
+    ENV['LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT'] = '1'
+    failure = nil
+    begin
+      LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(
+        model, records, tolerance_mm: 0.10, expected_integrity: integrity)
+    rescue StandardError => error
+      failure = error
+    ensure
+      ENV.delete('LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT')
+    end
+    assert!(failure && failure.message.include?('injected copy-only failure'),
+            'mixed-batch fault injection did not fail after creating output')
+    assert!(entities.grep(Sketchup::Group).map(&:persistent_id).sort == groups_before,
+            'mixed-batch rollback left one or more partial output Groups')
+    assert!(source_edges.all?(&:valid?) && face.valid? && (face.area - before_face_area).abs < 1.0e-9,
+            'mixed-batch rollback modified source Edges or Face')
+
+    output = LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(
+      model, records, tolerance_mm: 0.10, expected_integrity: integrity)
+    group = output.fetch(:group)
+    output_edges = output.fetch(:edges)
+    assert!(group.valid?, 'unified output Group is invalid')
+    assert!(entities.grep(Sketchup::Group).map(&:persistent_id).sort == (groups_before + [group.persistent_id]).sort,
+            'conversion did not create exactly one additional root Group')
+    assert!(output_edges.all? { |edge| edge.valid? && edge.parent == group.entities.parent },
+            'some converted Edges escaped the unified output Group')
+    assert!(group.entities.grep(Sketchup::Group).empty? && group.entities.grep(Sketchup::ComponentInstance).empty?,
+            'unified output Group contains nested Groups or Components')
+    assert!(group.get_attribute('LinesToArcs3 Output', 'schema') == 'lta-r83-single-group-output-v1',
+            'unified output Group schema metadata is missing')
+    assert!(group.get_attribute('LinesToArcs3 Output', 'source_chain_count') == 2,
+            'unified output Group did not record both accepted chains')
+    assert!(output_edges.any? { |edge| edge.curve.is_a?(Sketchup::ArcCurve) },
+            'unified output Group has no native ArcCurve')
+    assert!(face.valid? && source_edges.all?(&:valid?) && (face.area - before_face_area).abs < 1.0e-9,
+            'successful unified output changed the original source geometry')
+
+    model.undo
+    assert!(!group.valid? && face.valid? && source_edges.all?(&:valid?),
+            'one Undo did not remove only the unified output Group')
+    model.redo
+    assert!(group.valid? && face.valid? && source_edges.all?(&:valid?),
+            'one Redo did not restore the complete unified output Group')
+
+    {single_output_group:true, accepted_chains:records.length, output_edges:output_edges.length,
+     nested_groups:0, originals_preserved:true, undo_redo:true, fault_injection_rollback:true}
+  ensure
+    ENV.delete('LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT')
+    cleanup = [group, face, *Array(plain_edges)].select { |entity| entity && entity.valid? }
+    unless cleanup.empty?
+      model.start_operation('R83 unified output fixture cleanup', true)
+      entities.erase_entities(cleanup)
+      model.commit_operation
+    end
+  end
+
   # A plain four-Edge rectangle is the minimum polygonal closed outline.
   # Its face boundary must be reconstructed in a detached Group without
   # mutating the original Face or its four boundary Edges.
@@ -703,6 +800,7 @@ module LTA_R83_HostAcceptance
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
     results[:face_boundary_copy_only] = test_face_boundary_copy_only_conversion(model)
+    results[:single_group_mixed_conversion] = test_all_converted_chains_share_one_output_group(model)
     results[:four_edge_face_boundary_copy_only] = test_four_edge_face_boundary_rectangle_copy_only_conversion(model)
     results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
     results[:nested_shared_component_protection] = test_nested_shared_component_definition_is_protected(model)
