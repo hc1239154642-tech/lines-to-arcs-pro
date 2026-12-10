@@ -54,7 +54,10 @@ module LinesToArcs3
       equal_chord = EqualChordArcFit.fit(pts, tolerance_mm: @options[:tolerance_mm])
       return equal_chord if equal_chord && equal_chord[:accepted]
 
-      if SpatialMath.distance(pts.first,pts.last) <= 1.0e-8 && pts.length>=6
+      # A sharp-cornered closed polygon should be segmented as line/arc pieces,
+      # not sent through whole-loop circle and open-arc optimizers first.
+      polygonal_closed = polygonal_closed_outline?(pts)
+      if SpatialMath.distance(pts.first,pts.last) <= 1.0e-8 && pts.length>=6 && !polygonal_closed
         closed=@circle_engine.fit_closed(pts)
         if closed[:accepted]
           certificate=CurveDeviation.certify_circle(pts[0...-1],closed,closed:true,tolerance_mm:@options[:tolerance_mm])
@@ -72,7 +75,7 @@ module LinesToArcs3
       line=fit_line(pts)
       return line if line[:accepted]
 
-      if pts.length>=4
+      if pts.length>=4 && !polygonal_closed
         circle=@circle_engine.fit_open(pts)
         if circle[:accepted]
           certificate=CurveDeviation.certify_circle(pts,circle,closed:false,tolerance_mm:@options[:tolerance_mm])
@@ -86,12 +89,12 @@ module LinesToArcs3
                               max_error:certificate[:max_bound_mm],source_fit_certificate:certificate)
         end
       end
-      if pts.length>=6 && @options[:enable_helix]
+      if pts.length>=6 && @options[:enable_helix] && !polygonal_closed
         helix=HelixFit.fit(pts,tolerance:@options[:tolerance_mm])
         return helix.merge(model_type: :helix, output_type: :adaptive_polyline) if helix[:accepted]
       end
       spline = nil
-      if @options[:enable_spline] && pts.length>=4
+      if @options[:enable_spline] && pts.length>=4 && !polygonal_closed
         spline=BSplineFit.fit(pts,tolerance:@options[:tolerance_mm],max_controls:@options[:max_spline_controls])
         spline=spline.merge(model_type: :freeform, output_type: :adaptive_polyline) if spline[:accepted]
       end
@@ -104,6 +107,7 @@ module LinesToArcs3
         )
       end
       if composite && composite[:accepted]
+        return composite.merge(preflight: :sharp_cornered_closed_outline) if polygonal_closed
         spline_cost = CompositeSegmenter.model_cost(spline, tolerance: @options[:tolerance_mm])
         return composite if composite[:objective_cost].to_f < spline_cost - 1.0e-9
       end
@@ -142,6 +146,27 @@ module LinesToArcs3
       points.map { |point| point.map(&:to_f) }
     rescue NoMethodError, RangeError => e
       raise ArgumentError, "point conversion failed: #{e.class}: #{e.message}"
+    end
+
+    # Three or more strong corners identify a polygonal closed outline. This
+    # is a routing hint only: it changes no tolerance, endpoint, or acceptance
+    # rule. Smooth/coarse circular loops continue through the circle fitters.
+    def polygonal_closed_outline?(points)
+      return false if points.length < 6
+      return false if SpatialMath.distance(points.first, points.last) > 1.0e-8
+      ring = points[0...-1]
+      return false if ring.length < 4
+      sharp_corners = ring.each_index.count do |index|
+        previous = ring[(index - 1) % ring.length]
+        current = ring[index]
+        following = ring[(index + 1) % ring.length]
+        incoming = SpatialMath.normalize(SpatialMath.sub(current, previous))
+        outgoing = SpatialMath.normalize(SpatialMath.sub(following, current))
+        next false unless incoming && outgoing
+        angle = Math.acos(SpatialMath.clamp(SpatialMath.dot(incoming, outgoing), -1.0, 1.0))
+        angle * 180.0 / Math::PI >= 70.0
+      end
+      sharp_corners >= 3
     end
 
     def fit_line(points)
