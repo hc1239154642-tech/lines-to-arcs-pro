@@ -84,6 +84,31 @@ class R83BatchOutputSafetyTest < Minitest::Test
     end
   end
 
+  def test_fingerprint_changes_when_source_transform_tolerance_or_model_guid_changes
+    row = record(id: 1, a: [0.0,0.0,0.0], b: [10.0,0.0,0.0])
+    model = Model.new('model-guid')
+    baseline = LinesToArcs3::BatchOutputSafety.build_metadata(
+      model, [row], identity_transform, tolerance_mm: 0.1, error_bounds_mm: [0.00001]
+    )[:input_fingerprint_sha256]
+    moved_source = row.merge(transform: Transform.new(
+      [1,0,0,25, 0,1,0,0, 0,0,1,0, 0,0,0,1]
+    ))
+    changed_tolerance = LinesToArcs3::BatchOutputSafety.build_metadata(
+      model, [row], identity_transform, tolerance_mm: 0.2, error_bounds_mm: [0.00001]
+    )[:input_fingerprint_sha256]
+    changed_model = LinesToArcs3::BatchOutputSafety.build_metadata(
+      Model.new('another-model-guid'), [row], identity_transform,
+      tolerance_mm: 0.1, error_bounds_mm: [0.00001]
+    )[:input_fingerprint_sha256]
+    changed_source_transform = LinesToArcs3::BatchOutputSafety.build_metadata(
+      model, [moved_source], identity_transform, tolerance_mm: 0.1,
+      error_bounds_mm: [0.00001]
+    )[:input_fingerprint_sha256]
+    [changed_tolerance, changed_model, changed_source_transform].each do |value|
+      refute_equal baseline, value
+    end
+  end
+
   def test_fingerprint_changes_when_source_edge_or_fit_parameters_change
     row = record(id: 1, a: [0.0,0.0,0.0], b: [10.0,0.0,0.0])
     model = Model.new('model-guid')
