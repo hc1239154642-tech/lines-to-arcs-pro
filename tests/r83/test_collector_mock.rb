@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require 'minitest/autorun'
 require 'json'
+require 'timeout'
 require 'sketchup.rb'
 require 'lines_to_arcs3/hybrid_engine'
 require_relative '../../r83_baseline_source/lines_to_arcs_3_r83_nativejunction_test/integration/sketchup_collector'
@@ -108,7 +109,9 @@ class R83CollectorMockTest < Minitest::Test
     model = Sketchup::Model.new
     points = circle_points(radius: 300.0, segments: 128)
     edges, = closed_loop(points, model)
-    chain = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    chain = Timeout.timeout(5) do
+      LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    end
     assert chain[:accepted], chain.inspect
     assert_equal :closed, chain[:topology]
     assert_equal 128, chain[:source_edges].length
