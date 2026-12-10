@@ -615,7 +615,7 @@ module LTA_R83_HostAcceptance
      nested_groups:0, originals_preserved:true, undo_redo:true, fault_injection_rollback:true}
   ensure
     ENV.delete('LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT')
-    cleanup = [group, face, *Array(plain_edges)].select { |entity| entity && entity.valid? }
+    cleanup = [group, face, *Array(face_edges), *Array(plain_edges)].select { |entity| entity && entity.valid? }
     unless cleanup.empty?
       model.start_operation('R83 unified output fixture cleanup', true)
       entities.erase_entities(cleanup)
