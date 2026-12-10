@@ -149,6 +149,7 @@ if not HOST_TEST.is_file(): raise SystemExit("SketchUp 2026 host acceptance scri
 host_test_source = HOST_TEST.read_text(encoding="utf-8")
 required_host_cases = (
     "test_face_boundary_copy_only_conversion",
+    "test_all_converted_chains_share_one_output_group",
     "test_four_edge_face_boundary_rectangle_copy_only_conversion",
 )
 missing_host_cases = [name for name in required_host_cases if name not in host_test_source]
