@@ -165,7 +165,9 @@ module LinesToArcs3
     # is a routing hint only: it changes no tolerance, endpoint, or acceptance
     # rule. Smooth/coarse circular loops continue through the circle fitters.
     def polygonal_closed_outline_corner_indices(points)
-      return [] if points.length < 6
+      # Four straight boundary Edges produce five samples including closure.
+      # Do not require extra subdivisions along every side to recognize a rectangle.
+      return [] if points.length < 5
       return [] if SpatialMath.distance(points.first, points.last) > 1.0e-8
       ring = points[0...-1]
       return [] if ring.length < 4
