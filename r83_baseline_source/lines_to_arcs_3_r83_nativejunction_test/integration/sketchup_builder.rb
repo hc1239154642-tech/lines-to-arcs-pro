@@ -492,8 +492,10 @@ module LinesToArcs3
       end
     end
 
-    # Protected source boundaries and branch-connected loops may be fitted as
-    # detached output only. The new geometry lives in a separate Group.
+    # Every accepted conversion batch is written into exactly one output Group.
+    # This is non-destructive for all inputs (not only Face boundaries): source
+    # Edges/Faces/components remain untouched, while every fit writes directly
+    # into this Group's Entities. No per-chain or per-curve child Groups are made.
     def copy_batch_transactionally(model, records, tolerance_mm: PrecisionStandard::LIMIT_MM,
                                     expected_integrity: nil)
       raise 'empty copy batch' if records.nil? || records.empty?
@@ -504,8 +506,7 @@ module LinesToArcs3
       snapshots = records.map do |record|
         edges = record.fetch(:source_edges)
         source_entities = record.fetch(:entities)
-        raise 'copy-only candidate was not marked safe' unless record[:copy_only]
-        raise 'unaccepted copy-only candidate' unless record.fetch(:fit)[:accepted]
+        raise 'unaccepted single-group candidate' unless record.fetch(:fit)[:accepted]
         raise 'invalid or empty copy-only source Edges' if edges.empty? || !edges.all?(&:valid?)
         raise 'copy-only source Edge belongs to a different Entities context' unless edges.all? { |edge| edge.parent == source_entities.parent }
         assert_single_chain_connected!(edges)
@@ -533,13 +534,16 @@ module LinesToArcs3
       raise 'cannot begin non-destructive copy operation' unless started
       begin
         verify_edit_context!(model, context)
+        groups_before = target_entities.grep(Sketchup::Group).map { |item| GeometryIntegrity.identity(item) }
         group = target_entities.add_group
-        raise 'could not create isolated output Group' unless group && group.valid?
-        group.name = '线转弧 · 非破坏性曲线副本'
-        group.set_attribute('LinesToArcs3 Copy', 'schema', 'lta-r83-copy-only-output-v1')
-        group.set_attribute('LinesToArcs3 Copy', 'source_edge_count',
+        raise 'could not create unified output Group' unless group && group.valid?
+        group.name = '线转弧 · 统一结果组'
+        group.set_attribute('LinesToArcs3 Output', 'schema', 'lta-r83-single-group-output-v1')
+        group.set_attribute('LinesToArcs3 Output', 'output_mode', 'single_group_non_destructive')
+        group.set_attribute('LinesToArcs3 Output', 'source_chain_count', records.length)
+        group.set_attribute('LinesToArcs3 Output', 'source_edge_count',
                             records.sum { |record| record[:source_edges].length })
-        group.set_attribute('LinesToArcs3 Copy', 'copy_only_reasons_json',
+        group.set_attribute('LinesToArcs3 Output', 'copy_only_reasons_json',
           JSON.generate(records.flat_map { |record| Array(record[:copy_only_reasons]) }.uniq))
         created = []
         records.each_with_index do |record, index|
@@ -555,7 +559,8 @@ module LinesToArcs3
             edge.set_attribute('LinesToArcs3 Precision', 'pipeline_budget_json', JSON.generate(budget))
             edge.set_attribute('LinesToArcs3 Precision', 'conversion_limit_mm', tolerance_mm)
             edge.set_attribute('LinesToArcs3 Precision', 'approximate', tolerance_mm > PrecisionStandard::LIMIT_MM)
-            edge.set_attribute('LinesToArcs3 Copy', 'copy_only', true)
+            edge.set_attribute('LinesToArcs3 Output', 'single_group_output', true)
+            edge.set_attribute('LinesToArcs3 Output', 'source_unchanged', true)
           end
           created.concat(new_edges)
           yield(index + 1) if block_given?
@@ -563,7 +568,16 @@ module LinesToArcs3
             raise 'injected copy-only failure after output creation'
           end
         end
-        raise 'copy output Edge invalidated during batch creation' unless created.all?(&:valid?)
+        raise 'unified output Edge invalidated during batch creation' unless created.all?(&:valid?)
+        raise 'created Edge escaped the unified output Group' unless
+          created.all? { |edge| edge.parent == group.entities.parent }
+        raise 'unified output Group contains nested Groups' unless group.entities.grep(Sketchup::Group).empty?
+        raise 'unified output Group contains nested Components' unless group.entities.grep(Sketchup::ComponentInstance).empty?
+        new_groups = target_entities.grep(Sketchup::Group).reject do |item|
+          groups_before.include?(GeometryIntegrity.identity(item))
+        end
+        raise 'conversion created more than one output Group' unless new_groups.length == 1 && new_groups.first.equal?(group)
+        group.set_attribute('LinesToArcs3 Output', 'output_edge_count', created.length)
         expected_integrity&.each_value { |snapshot| GeometryIntegrity.verify_preview!(snapshot) }
         records.each do |record|
           raise 'copy-only source Edge was modified or invalidated' unless record[:source_edges].all?(&:valid?)
