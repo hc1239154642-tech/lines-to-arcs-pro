@@ -8,9 +8,9 @@
 
 只使用仓库 `artifacts/` 中同名 RBZ、SHA-256 和 Manifest 三件套：
 
-- RBZ：218,251 bytes
-- SHA-256：`eb74484f278c050d46a203e71802ef2fb4a7d0e0db46cfbd9049f2273d87bbc3`
-- 安装包源码提交：`7df70d515abddffa9832ddfda6c7adcc7d4420f7`
+- RBZ：227,881 bytes
+- SHA-256：`76644019ff8985a10ee93d3c98bae9d20024800456d2090467b228dce27b5db5`
+- 安装包源码提交：`9256e0a9bd32f37fa48062a5e8e0dca16bdfd31a`
 - 内部版本：`3.0.0-beta.12-r8-test.9`
 
 PowerShell 校验：
