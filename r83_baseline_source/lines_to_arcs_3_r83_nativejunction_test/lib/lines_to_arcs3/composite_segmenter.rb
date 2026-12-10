@@ -46,7 +46,11 @@ module LinesToArcs3
           next unless previous
           first_index = candidates[i]
           last_index = candidates[j]
-          next if last_index - first_index < 2
+          # A forced polygon corner partition may contain a single source Edge.
+          # Two endpoints fully define a line; curved candidates still need the
+          # primitive fitter's own minimum-point and certification gates.
+          minimum_span = forced ? 1 : 2
+          next if last_index - first_index < minimum_span
           # This dispatcher is only for composite results; a one-piece primitive
           # has already been evaluated by HybridEngine before this stage.
           next if i.zero? && j == n - 1
