@@ -23,6 +23,7 @@
 - [中文使用说明](docs/USER_GUIDE_ZH.md)
 - [R3 源码与交付物索引](docs/R3_SOURCE_AND_DELIVERY_INDEX_ZH.md)
 - [R3 测试版发布说明](docs/RELEASE_NOTES_R3_TEST_ZH.md)
+- [LTA-012 闭合轮廓与面边界安全转换说明](docs/LTA012_SELECTED_CLOSED_CONTOUR_FACE_BOUNDARY_BLOCKER_ZH.md)
 - [R3 当前构建实机验收补充说明](docs/R3_CURRENT_HOST_TEST_SUPPLEMENT_ZH.md)
 
 ## 当前安装包
