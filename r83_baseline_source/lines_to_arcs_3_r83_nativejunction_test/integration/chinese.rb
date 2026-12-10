@@ -39,6 +39,7 @@ module LinesToArcs3
       circle_certificate_exception: '圆弧认证异常',
       composite_g1_discontinuity: '组合曲线切向不连续',
       composite_no_valid_partition: '未找到有效分段组合',
+      composite_forced_breaks_invalid: '强制分段角点无效',
       composite_not_detected: '未识别出组合曲线',
       composite_segmentation_exception: '组合曲线分段异常',
       composite_tolerance_exceeded: '组合曲线误差超限',
