@@ -55,6 +55,7 @@ class R83CollectorMockTest < Minitest::Test
     assert fit[:accepted], fit.inspect
     assert_equal :composite, fit[:model_type]
     assert_equal :sharp_cornered_closed_outline, fit[:preflight]
+    assert_equal :forced_polygonal_corner_partition, fit[:algorithm]
     assert_operator fit[:max_error], :<=, 0.10
   end
 
