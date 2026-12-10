@@ -3,7 +3,7 @@
 - 等级：P0 / 阻断
 - 基线：Lines To Arcs 3.0.0-beta.12 R8.3
 - 目标宿主：SketchUp 2026 / Ruby 3.2
-- 状态：源码整改已提交；CI 与实机验收待完成
+- 状态：源码整改已提交；GitHub Actions Run `48593218061` 全步骤 PASS；SketchUp 2026 Windows 宿主验收 NOT RUN
 - 证据边界：用户截图所述的“拟合通过 0、跳过 2”是缺陷现象证据；根因以 R8.3 源码审查结果为准。
 
 ## 1. 复现现象
@@ -70,3 +70,13 @@
 因此，“复制”指在新 Group 中按拟合结果重建一份独立的目标几何，不复用或删除原始 Edge。普通非面边界仍走原位替换事务；只有面边界、外部连接点或可安全剥离的闭环分支走独立 Group 输出。
 
 **最小矩形边界补充：** 四条直线 Edge 的矩形只有 4 个唯一顶点和 1 个闭合回返点。该输入必须直接识别为多边形闭环，并允许强制角点分段中的单 Edge 直线段由两个端点定义；这不降低拟合精度，也不改变圆弧候选的最小点数与认证门槛。
+
+## 10. 本轮整改与自动回归证据
+
+- 实际源码提交：`9256e0a9bd32f37fa48062a5e8e0dca16bdfd31a`；源码树：`127d7a74db31a1080ae5b146c8bfeb7681803ee1`。
+- 自动回归：GitHub Actions [Run 48593218061](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/48593218061)，Step 1–19 全部成功，包括 Python 矢量提取、Ruby 语法、数学与对抗回归、R8.3、L01–L08、DXF、2D/3D 拓扑、Collector、构建身份和 TEST RBZ 发布。
+- Collector 回归：12 runs / 79 assertions，PASS；用时约 3.38 秒。大闭环断言改为失败时才生成简短诊断，避免在成功路径急切展开完整对象图。
+- 最小四边矩形：新增 4 条 Edge、4 个唯一 Vertex、闭合回返点的识别和强制 4 段直线拟合测试；不要求额外细分每条边。
+- 面边界矩形：新增 Collector copy-only 测试，以及 SketchUp 2026 宿主脚本中的独立 Group 重建、源 Face / Edge 完整性和 Undo / Redo 测试。
+- 测试包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`；227,881 bytes；SHA-256：`76644019ff8985a10ee93d3c98bae9d20024800456d2090467b228dce27b5db5`；Manifest 与 SHA 文件一致。
+- **未完成边界：** CI 只做静态、模拟和自动回归；新 Group 在真实 SketchUp 2026 中的坐标、Face 保留、ArcCurve 回读、事务回滚、Undo / Redo 和保存重开仍需运行随包宿主脚本，当前均不得标记 PASS。
