@@ -59,6 +59,44 @@ class R83CollectorMockTest < Minitest::Test
     assert_operator fit[:max_error], :<=, 0.10
   end
 
+  def test_minimal_four_edge_rectangle_fits_four_endpoint_locked_lines
+    model = Sketchup::Model.new
+    edges, = closed_loop(rectangle_points(subdivisions: 1), model)
+    chain = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    assert chain[:accepted], chain.inspect
+    assert_equal :closed, chain[:topology]
+    assert_equal 4, chain[:source_edges].length
+    assert_equal 5, chain[:points].length
+    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false,
+      max_composite_candidates: 6).fit(chain[:points])
+    assert fit[:accepted], fit.inspect
+    assert_equal :composite, fit[:model_type]
+    assert_equal :sharp_cornered_closed_outline, fit[:preflight]
+    assert_equal :forced_polygonal_corner_partition, fit[:algorithm]
+    assert_equal 4, fit[:segments].length
+    assert fit[:segments].all? { |segment| segment[:model_type] == :line && segment[:endpoint_locked] }
+    assert_operator fit[:max_error], :<=, 0.10
+  end
+
+  def test_minimal_four_edge_face_boundary_rectangle_is_copy_only_and_fits
+    model = Sketchup::Model.new
+    edges, = closed_loop(rectangle_points(subdivisions: 1), model)
+    face = Sketchup::Face.new
+    edges.each { |edge| edge.faces << face }
+    chain = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    assert chain[:accepted], chain.inspect
+    assert chain[:copy_only], chain.inspect
+    assert_includes chain[:copy_only_reasons], :face_boundary_protected
+    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false,
+      max_composite_candidates: 6).fit(chain[:points])
+    assert fit[:accepted], fit.inspect
+    assert_equal :composite, fit[:model_type]
+    assert_equal 4, fit[:segments].length
+    assert fit[:segments].all? { |segment| segment[:model_type] == :line }
+    assert chain[:source_edges].all?(&:valid?)
+    assert chain[:source_edges].all? { |edge| edge.faces.include?(face) }
+  end
+
   def test_closed_circle_is_collected_and_fits_native_circle
     model = Sketchup::Model.new
     radius = 300.0
