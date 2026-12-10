@@ -201,9 +201,12 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 
 
 ## LTA-012 选区闭合轮廓、分支与面边界安全转换（P0）
-- [ ] 矩形闭合轮廓被识别为单一 closed chain，并通过 Hybrid composite 拟合；端点闭合且误差上界不超过 0.10 mm。
-- [ ] 圆形闭合轮廓被识别为 closed chain，输出原生 SketchUp ArcCurve/Circle，检查圆心、半径、法向和闭合性。
-- [ ] 带 Face 的圆形边界只能走非破坏性副本路径；原 Face、原边、面积、材质、属性和连接关系保持不变。
+- [ ] 最小四边矩形（4 条 Edge、4 个唯一 Vertex、1 个闭合回返点）被识别为 closed chain，并强制分成 4 个端点锁定直线段；误差上界不超过 0.10 mm。
+- [ ] 每边细分的矩形闭环仍通过 Hybrid composite 拟合；不得因支持最小四边矩形而破坏原有复合拟合。
+- [ ] 不带 Face 的圆形闭合轮廓被识别为 closed chain，输出原生 SketchUp ArcCurve/Circle，检查圆心、半径、法向和闭合性。
+- [ ] 带 Face 的矩形边界走非破坏性副本路径，在独立 Group 中重建 4 条直线 Edge；原 Face、原边、面积、材质、属性和连接关系保持不变。
+- [ ] 带 Face 的圆形边界走非破坏性副本路径，在独立 Group 中创建原生 ArcCurve/Circle；原 Face、原边、面积、材质、属性和连接关系保持不变。
+- [ ] Group 输出使用当前活动编辑上下文与 edit_transform 定位；嵌套 Group / Component 的世界坐标不得偏移。
 - [ ] 闭合环附带一个已选分支短枝时，只提取简单 2-core 闭合环作为独立副本；分支边保留并逐项报告。
 - [ ] 无闭合环的真实 T 分支继续拒绝；报告分支 Vertex persistent_id、度数、关联 Edge persistent_id 和世界坐标。
 - [ ] 闭合环与不连通分支同时选中时，闭合环不得被另一连通分量污染。
