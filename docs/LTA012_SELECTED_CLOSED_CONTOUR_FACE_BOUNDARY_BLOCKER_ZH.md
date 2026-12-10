@@ -3,7 +3,7 @@
 - 等级：P0 / 阻断
 - 基线：Lines To Arcs 3.0.0-beta.12 R8.3
 - 目标宿主：SketchUp 2026 / Ruby 3.2
-- 状态：闭合轮廓与面边界基础整改已有旧批次 CI 证据；全局统一结果组改造已提交新源码，当前 CI 与 SketchUp 2026 Windows 宿主验收待完成；旧 R3 RBZ 不包含本次统一结果组改造
+- 状态：全局统一结果组源码已构建并通过 Run `48596673110` Step 1–19；新 RBZ 已发布；SketchUp 2026 Windows 宿主验收 NOT RUN
 - 证据边界：用户截图所述的“拟合通过 0、跳过 2”是缺陷现象证据；根因以 R8.3 源码审查结果为准。
 
 ## 1. 复现现象
@@ -96,4 +96,4 @@
 
 宿主验收新增 `test_all_converted_chains_share_one_output_group`：将普通开放圆弧链与 Face 边界矩形放进同一批次，验证二者都进入同一个 Group、无子组、源几何不变、故障回滚和 Undo / Redo。该测试需在 SketchUp 2026 实际运行；CI 只会检查脚本、语法和构建门禁，不会替代宿主执行。
 
-本次源码变更已提交至 PR #8；当前新构建 CI 尚未完成。此前 `9256e0a9` 对应的 RBZ 不含本次统一结果组改造，不应作为本项需求的验收包。
+本次源码提交：`5ed851c9df0ac99631e23308c6641d8b7456a71e`；源码树：`1b08889c7f3a76cca1728d6165a002801fbed44e`。GitHub Actions [Run 48596673110](https://github.com/hc1239154642-tech/lines-to-arcs-pro/actions/runs/48596673110) Step 1–19 全部 PASS，包含混合输入单组宿主验收脚本的构建门禁（注意：宿主脚本本身仍需在 SketchUp 2026 实际运行）。\n\n新测试包：`Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz`；231,089 bytes；SHA-256：`c8e403e80252dcfb81797b19d916177ccbc2fc05a8756ac05662a81b4b059ae6`。包内 `BUILD-IDENTITY.json` 的源码提交、源码树和 54 个文件清单已从实际 RBZ 回读核对。旧 `9256e0a9` 包不包含统一结果组改造，不能用于本项需求验收。
