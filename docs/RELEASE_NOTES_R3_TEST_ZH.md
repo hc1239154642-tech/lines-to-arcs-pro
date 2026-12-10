@@ -61,3 +61,22 @@
 ## 实机验收入口
 
 执行 [R3 第一轮 SketchUp 2026 实机测试清单](LTA011_R3_FIRST_HOST_TEST_CHECKLIST_ZH.md)。请使用独立测试模型，保存输入文件 SHA-256、操作步骤、实体检查结果、Ruby Console 输出、截图及缺陷最小复现案例。
+
+
+## R3.1 本轮专项整改
+
+- KEEP SEPARATE 增加写入前源 Vertex / 实例上下文检查；同一 Entities 中不能独立保存的边链整批拒绝。
+- 增加写入后的原生 Vertex persistent_id 与空间坐标回读；发生意外焊接时在当前事务中回滚。
+- 重复转换指纹覆盖源 Edge persistent_id、完整实例路径、源变换、目标编辑上下文、拟合参数、算法版本及容差。
+- 同一 ComponentDefinition 的不同实例通过实例路径区分；相同定义 Edge ID 不再构成误报重复。
+- 结果组保存来源链数、源 Edge 数、输出类型、误差上界、来源上下文、变换矩阵、拟合参数和输入指纹。
+- 新增 SketchUp 2026 宿主验收用例：同组共享 Vertex 整批拒绝；嵌套 Component 多实例与 Group 混合变换；统一结果组；重复执行拒绝；元数据读回。
+
+### 自动回归证据
+
+- 专项单元回归：13 runs / 34 assertions / 0 failures / 0 errors / 0 skips。
+- GitHub Actions：Run 48607583035，19 个步骤全部 PASS。
+- 本轮源码提交：62d87ff0ff6c7d77b32f4a6452bf0e32a70c56c7。
+- 本轮测试包：以当前仓库 Manifest、SHA-256 文件和 BUILD-IDENTITY.json 为准。
+- SketchUp 2026 Windows 原生宿主验收：NOT RUN；不得由 CI 结果代替。
+

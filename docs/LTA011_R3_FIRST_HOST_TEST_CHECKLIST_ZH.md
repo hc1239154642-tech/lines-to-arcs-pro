@@ -212,3 +212,42 @@ Get-FileHash .\\Lines_To_Arcs_3.0.0-beta.12_R83_ZH_TEST_L01-L08_R3.rbz -Algorith
 - [ ] 闭合环与不连通分支同时选中时，闭合环不得被另一连通分量污染。
 - [ ] 非破坏性副本故障注入后无残留 Group/Edge；原 Face/Edge 快照完全一致。
 - [ ] 非破坏性副本 Undo/Redo 只撤销/恢复输出 Group，不改变原 Face/Edge。
+
+
+## 16. R3.1 同组拓扑隔离、重复转换与复杂变换（本轮新增 P0）
+
+### 16.1 KEEP SEPARATE 同组拓扑冲突
+- [ ] 在同一个源 Group / Entities 中创建两条不同边链，并让它们共用同一个原生 Vertex；执行 KEEP SEPARATE 副本转换时，必须在创建结果组之前拒绝整批。
+- [ ] 记录错误信息必须明确指出共享 Vertex 和冲突边链；不得自动拆成多个结果组，也不得悄悄改写成 CONNECT。
+- [ ] 拒绝后源 Edge、Vertex、Face、Group 均保持有效；结果 Group 数量不增加。
+- [ ] 两个不同 Vertex 的世界坐标端点完全重合或落入原生匹配容差时，同样拒绝整批。
+- [ ] 同一 ComponentDefinition 被不同实例引用时，源 Vertex persistent_id 相同但实例路径不同；只要世界坐标不冲突，应允许作为不同来源上下文进入同一批次。
+- [ ] 不同实例变换后若端点在世界坐标中重合，仍必须拒绝；不能因实例路径不同而绕过空间冲突检测。
+- [ ] 输出写入后再次检查结果 Edge 的原生 Vertex persistent_id 与坐标；若 SketchUp 已将不同边链焊接，必须触发事务回滚，不得保留部分结果。
+
+### 16.2 重复转换与输入指纹
+- [ ] 对同一模型、同一源 Edge persistent_id、同一实例路径、同一源变换、同一目标编辑上下文、同一拟合参数及容差重复执行，第二次必须拒绝并定位到已有结果组。
+- [ ] 重复拒绝前后，模型 Group 数量、原始 Edge、已有结果组和结果组几何保持不变。
+- [ ] 仅改变源 Edge、实例路径、旋转、镜像、缩放、平移、目标编辑上下文、拟合参数或容差时，指纹必须相应改变。
+- [ ] 同一 ComponentDefinition 的多个实例可以拥有相同源 Edge persistent_id；必须使用实例路径区分，不得错误地整批拒绝。
+- [ ] 关闭并重新打开 SKP 后再次执行同一批输入，仍能从结果组属性识别重复结果。
+
+### 16.3 复杂变换与混合来源
+- [ ] 普通 Group 平移、旋转及嵌套 Group 变换后，输出世界坐标与拟合结果一致。
+- [ ] Component 实例旋转、镜像及非均匀缩放后，输出坐标正确。
+- [ ] 同一个 ComponentDefinition 的两个不同实例同时选中，来源 Edge persistent_id 重复时仍能分别采集、拟合和输出。
+- [ ] 同一批次混合嵌套 Component、Group 和不同 Entities 来源时，所有输出 Edge 仍位于一个结果 Group 的同一 Entities 中。
+- [ ] 不得生成按来源、边链或曲线类型拆分的子组。
+- [ ] 输出后逐链核对世界坐标、端点方向、边数和来源映射；坐标超出误差预算时整批回滚。
+
+### 16.4 结果组元数据与生命周期
+- [ ] 结果组保存 schema、algorithm_version、input_fingerprint_sha256、result_group_persistent_id。
+- [ ] 结果组保存源链数、源 Edge 数、源 Edge persistent_id、实例上下文路径、来源信息。
+- [ ] 结果组保存每条来源链的变换矩阵、拟合参数、输出类型及最大误差上界。
+- [ ] 属性读回后，源 Edge ID、上下文路径、变换矩阵、拟合参数和输出 Edge 数量相互一致。
+- [ ] 保存、关闭并重新打开 SKP 后，以上元数据仍可读回。
+- [ ] 一次 Undo 删除完整结果组；一次 Redo 恢复完整结果组及其元数据。
+- [ ] 本轮脚本已提供自动重复检测和元数据写入；重新生成、按来源定位及专用整组删除 UI 属后续功能，不得将元数据存在误报为这些 UI 已实现。
+
+**结果记录：** 上述每项均须保留 PASS / FAIL / NOT RUN / BLOCKED、SketchUp 版本、模型文件及 Ruby Console 证据。CI 静态与模拟回归不能替代 Windows SketchUp 2026 原生宿主验收。
+

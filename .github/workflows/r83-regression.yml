@@ -6,6 +6,8 @@ on:
       - 'r83_baseline_source/**'
       - 'tests/**'
       - 'scripts/**'
+      - 'docs/**'
+      - 'README.md'
       - '.github/workflows/r83-regression.yml'
       - 'requirements*.txt'
   pull_request:
@@ -14,6 +16,8 @@ on:
       - 'r83_baseline_source/**'
       - 'tests/**'
       - 'scripts/**'
+      - 'docs/**'
+      - 'README.md'
       - '.github/workflows/r83-regression.yml'
       - 'requirements*.txt'
   workflow_dispatch:
