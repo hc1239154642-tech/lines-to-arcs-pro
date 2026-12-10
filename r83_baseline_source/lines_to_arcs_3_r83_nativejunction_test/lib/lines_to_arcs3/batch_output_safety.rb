@@ -30,16 +30,29 @@ module LinesToArcs3
     # One SketchUp Entities collection cannot represent two independent native
     # Vertices at the same location. Check both source Vertex identity and
     # world-space chain terminals before opening the output transaction.
+    def source_context_key(record)
+      Array(record[:path]).map { |entity| persistent_id!(entity, 'source context instance') }
+    end
+
+    def source_identity_key(edge, record)
+      [source_context_key(record), persistent_id!(edge, 'source Edge')]
+    end
+
+    def vertex_identity!(vertex, label)
+      persistent_id!(vertex, label)
+    end
+
     def assert_separate_endpoints_safe!(records, epsilon_mm: POINT_EPS_MM)
       raise ArgumentError, 'invalid native topology match tolerance' unless
         epsilon_mm.is_a?(Numeric) && epsilon_mm.finite? && epsilon_mm.positive?
       owners = {}
       buckets = Hash.new { |hash, key| hash[key] = [] }
       records.each_with_index do |record, index|
+        context_key = source_context_key(record)
         edges = record.fetch(:source_edges)
         edges.each do |edge|
           [edge.start, edge.end].each do |vertex|
-            key = vertex.object_id
+            key = [context_key, vertex_identity!(vertex, 'source Vertex')]
             previous = owners[key]
             if previous && previous != index
               raise ArgumentError,
@@ -84,12 +97,13 @@ module LinesToArcs3
         raise ArgumentError, 'output chain has no generated Edges' if edges.nil? || edges.empty?
         edges.each do |edge|
           [edge.start, edge.end].each do |vertex|
-            previous = owners[vertex.object_id]
+            vertex_id = vertex_identity!(vertex, 'output Vertex')
+            previous = owners[vertex_id]
             if previous && previous != index
               raise ArgumentError,
                 "KEEP SEPARATE post-write conflict: output chains #{previous + 1} and #{index + 1} share native Vertex"
             end
-            owners[vertex.object_id] = index
+            owners[vertex_id] = index
             point = point_signature(vertex.position).map { |value| value * 25.4 }
             cell = point.map { |value| (value / epsilon_mm).floor }
             (-1..1).each do |dx|
@@ -209,7 +223,9 @@ module LinesToArcs3
         'model_guid' => model.guid.to_s,
         'tolerance_mm' => tolerance_mm.to_f,
         'target_transform' => transform_signature(target_transform),
-        'records' => record_rows.sort_by { |row| row['source_edge_ids'].join(',') }
+        'records' => record_rows.sort_by do |row|
+          [row['source_edge_ids'].join(','), row['context_path_ids'].join(',')]
+        end
       }
       fingerprint = Digest::SHA256.hexdigest(canonical_json(fingerprint_payload))
 

@@ -146,4 +146,46 @@ class R83BatchOutputSafetyTest < Minitest::Test
     b = Edge.new(2,shared,Vertex.new(2,Point.new(2.0,0.0,0.0)))
     assert LinesToArcs3::BatchOutputSafety.assert_output_separate_vertex_identity!([[a,b]])
   end
+
+  def test_shared_component_definition_vertex_is_scoped_by_instance_path
+    shared = Vertex.new(99, Point.new(0.0,0.0,0.0))
+    edge = Edge.new(91, Vertex.new(98,Point.new(-1.0,0.0,0.0)), shared)
+    first_path = Struct.new(:persistent_id).new(501)
+    second_path = Struct.new(:persistent_id).new(502)
+    first = {source_edges:[edge], points:[[-1.0,0.0,0.0],[0.0,0.0,0.0]], path:[first_path]}
+    second = {source_edges:[edge], points:[[100.0,0.0,0.0],[101.0,0.0,0.0]], path:[second_path]}
+    assert LinesToArcs3::BatchOutputSafety.assert_separate_endpoints_safe!([first,second])
+    refute_equal LinesToArcs3::BatchOutputSafety.source_identity_key(edge,first),
+                 LinesToArcs3::BatchOutputSafety.source_identity_key(edge,second)
+  end
+
+  def test_same_source_edge_in_same_instance_context_has_same_identity
+    row = record(id: 1, a: [0.0,0.0,0.0], b: [10.0,0.0,0.0])
+    first = Struct.new(:persistent_id).new(701)
+    second = Struct.new(:persistent_id).new(702)
+    left = LinesToArcs3::BatchOutputSafety.source_identity_key(row[:source_edges].first,
+      row.merge(path:[first]))
+    same = LinesToArcs3::BatchOutputSafety.source_identity_key(row[:source_edges].first,
+      row.merge(path:[first]))
+    right = LinesToArcs3::BatchOutputSafety.source_identity_key(row[:source_edges].first,
+      row.merge(path:[second]))
+    assert_equal left, same
+    refute_equal left, right
+  end
+
+  def test_fingerprint_changes_when_component_instance_path_changes
+    row = record(id: 1, a: [0.0,0.0,0.0], b: [10.0,0.0,0.0])
+    model = Model.new('model-guid')
+    one = Struct.new(:persistent_id).new(801)
+    two = Struct.new(:persistent_id).new(802)
+    hashes = [one,two].map do |instance|
+      LinesToArcs3::BatchOutputSafety.build_metadata(
+        model,[row.merge(path:[instance])],identity_transform,
+        tolerance_mm:0.1,error_bounds_mm:[0.00001]
+      )[:input_fingerprint_sha256]
+    end
+    refute_equal hashes[0], hashes[1]
+  end
+
+
 end

@@ -517,8 +517,8 @@ module LinesToArcs3
         raise reason.to_s if reason
         error_bounds << preflight_total_budget!(record.fetch(:fit), tolerance_mm: tolerance_mm)
         edges.each do |edge|
-          id = GeometryIntegrity.identity(edge)
-          raise 'duplicate source Edge among copy candidates' if seen_sources[id]
+          id = BatchOutputSafety.source_identity_key(edge, record)
+          raise 'duplicate source Edge in the same instance context among copy candidates' if seen_sources[id]
           seen_sources[id] = true
         end
         snapshot = record[:source_vertex_positions]

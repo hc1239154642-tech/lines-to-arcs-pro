@@ -526,6 +526,142 @@ module LTA_R83_HostAcceptance
     end
   end
 
+
+  # KEEP SEPARATE is a hard invariant. A source topology conflict must abort
+  # before creating a result Group; it must never silently split the batch.
+  def test_keep_separate_shared_vertex_blocks_entire_batch(model)
+    entities=model.active_entities
+    source=entities.add_group
+    left=source.entities.add_line([0,0,0],[10.mm,0,0])
+    right=source.entities.add_line([10.mm,0,0],[10.mm,10.mm,0])
+    assert!(left && right && left.end.persistent_id==right.start.persistent_id,
+            'host fixture did not create a shared native Vertex')
+    fit_left={accepted:true,model_type: :line,algorithm: :host_probe,
+      start_point:[0.0,0.0,0.0],end_point:[10.0,0.0,0.0],max_error:0.0}
+    fit_right={accepted:true,model_type: :line,algorithm: :host_probe,
+      start_point:[10.0,0.0,0.0],end_point:[10.0,10.0,0.0],max_error:0.0}
+    records=[
+      {entities:source.entities,path:[source],transform:source.transformation,
+       source_edges:[left],points:[[0.0,0.0,0.0],[10.0,0.0,0.0]],fit:fit_left},
+      {entities:source.entities,path:[source],transform:source.transformation,
+       source_edges:[right],points:[[10.0,0.0,0.0],[10.0,10.0,0.0]],fit:fit_right}
+    ]
+    before=entities.grep(Sketchup::Group).map(&:persistent_id).sort
+    error=nil
+    begin
+      LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(model,records,tolerance_mm:0.10)
+    rescue StandardError=>e
+      error=e
+    end
+    assert!(error && error.message.include?('share native Vertex'),
+            'KEEP SEPARATE conflict was not refused')
+    assert!(entities.grep(Sketchup::Group).map(&:persistent_id).sort==before,
+            'topology conflict created a partial result Group')
+    assert!(source.valid? && left.valid? && right.valid?,
+            'topology conflict modified the source geometry')
+    {shared_native_vertex_blocked:true,source_preserved:true,no_partial_group:true}
+  ensure
+    source.erase! if source && source.valid?
+  end
+
+  # Same ComponentDefinition Edges are reused by two instances. Their source
+  # persistent_ids repeat, but instance paths and world transforms differ.
+  # A separate transformed Group is mixed into the same single output batch.
+  def test_nested_component_and_group_transforms_one_result_group(model)
+    entities=model.active_entities
+    definition=model.definitions.add('LTA R83 Contextual Transform Probe')
+    nested=definition.entities.add_group
+    points=[[0,0,0],[10.mm,0,0],[20.mm,0,0],[30.mm,0,0]]
+    points.each_cons(2) { |a,b| nested.entities.add_line(a,b) }
+    nested.transformation=Geom::Transformation.translation(Geom::Vector3d.new(5.mm,3.mm,0))
+    rotate_a=Geom::Transformation.rotation(ORIGIN,Z_AXIS,Math::PI/3.0)
+    scale_a=Geom::Transformation.scaling(1.5,0.75,1.0)
+    move_a=Geom::Transformation.translation(Geom::Vector3d.new(200.mm,50.mm,0))
+    transform_a=move_a*rotate_a*scale_a
+    rotate_b=Geom::Transformation.rotation(ORIGIN,Z_AXIS,-Math::PI/4.0)
+    mirror_scale_b=Geom::Transformation.scaling(-1.0,2.0,1.0)
+    move_b=Geom::Transformation.translation(Geom::Vector3d.new(-150.mm,120.mm,20.mm))
+    transform_b=move_b*rotate_b*mirror_scale_b
+    first=entities.add_instance(definition,transform_a)
+    second=entities.add_instance(definition,transform_b)
+    separate_group=entities.add_group
+    group_points=[[0,0,0],[0,15.mm,0],[0,30.mm,0],[0,45.mm,0]]
+    group_points.each_cons(2) { |a,b| separate_group.entities.add_line(a,b) }
+    separate_group.transformation=Geom::Transformation.translation(Geom::Vector3d.new(500.mm,-100.mm,0))*
+      Geom::Transformation.rotation(ORIGIN,Z_AXIS,Math::PI/6.0)
+
+    selected=[first,second,separate_group]
+    chains=LinesToArcs3::SketchUpCollector.collect_selection(selected,model:model)
+      .select { |item| item[:accepted] }
+    assert!(chains.length==3,"expected three source contexts, got #{chains.length}")
+    records=chains.map do |chain|
+      fit=LinesToArcs3::HybridEngine.new(enable_helix:false,enable_spline:false).fit(chain[:points])
+      assert!(fit[:accepted] && fit[:model_type]==:line,"transformed line fit failed: #{fit.inspect}")
+      vertices=chain[:source_edges].flat_map { |edge| [edge.start,edge.end] }.uniq
+      chain.merge(fit:fit,source_vertices:vertices,
+        source_vertex_positions:vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
+    end
+    # Same ComponentDefinition edge IDs must occur twice, distinguished by
+    # their full instance paths rather than rejected as duplicate sources.
+    component_rows=records.select { |row| row[:path].any? { |item| item.equal?(first) || item.equal?(second) } }
+    assert!(component_rows.length==2,'component instance paths were not retained')
+    source_ids=component_rows.map { |row| row[:source_edges].map(&:persistent_id) }
+    assert!(source_ids[0]==source_ids[1],'fixture did not reuse ComponentDefinition Edge persistent_ids')
+    before=entities.grep(Sketchup::Group).map(&:persistent_id).sort
+    output=LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(model,records,tolerance_mm:0.10)
+    group=output.fetch(:group)
+    output_edges=output.fetch(:edges)
+    assert!(group.valid? && entities.grep(Sketchup::Group).include?(group),
+            'mixed transformed output Group missing from active Entities')
+    assert!(group.entities.grep(Sketchup::Group).empty? &&
+            group.entities.grep(Sketchup::ComponentInstance).empty?,
+            'result Group contains nested Group or ComponentInstance')
+    assert!(entities.grep(Sketchup::Group).map(&:persistent_id).sort==(before+[group.persistent_id]).sort,
+            'conversion did not create exactly one result Group')
+    assert!(output_edges.all? { |edge| edge.valid? && edge.parent==group.entities.parent },
+            'an output Edge escaped the unified result Group')
+    assert!(output_edges.length==3,'three source contexts did not produce three output lines')
+    result_dict='LinesToArcs3 Result'
+    assert!(group.get_attribute(result_dict,'source_chain_count')==3,'source chain metadata incorrect')
+    assert!(group.get_attribute(result_dict,'source_edge_count')==9,'source Edge metadata incorrect')
+    assert!(group.get_attribute(result_dict,'result_group_persistent_id')==group.persistent_id,
+            'result Group persistent_id metadata incorrect')
+    assert!(group.get_attribute(result_dict,'max_error_bound_mm').is_a?(Numeric),
+            'error upper bound metadata missing')
+    fingerprint=group.get_attribute(result_dict,'input_fingerprint_sha256').to_s
+    assert!(fingerprint.match?(/\A[0-9a-f]{64}\z/),'fingerprint metadata invalid')
+    transforms=JSON.parse(group.get_attribute(result_dict,'transform_matrices_json').to_s)
+    assert!(transforms.length==3,'per-chain transform metadata incomplete')
+    # Verify world-space endpoint placement for every generated Edge.
+    records.zip(output_edges).each do |row,edge|
+      expected=row[:fit][:start_point]
+      actual=edge.start.position
+      actual_mm=[actual.x.to_mm,actual.y.to_mm,actual.z.to_mm]
+      reverse=row[:fit][:end_point]
+      direct_error=LinesToArcs3::SpatialMath.distance(actual_mm,expected)
+      reverse_error=LinesToArcs3::SpatialMath.distance(actual_mm,reverse)
+      assert!([direct_error,reverse_error].min<=0.0001,
+              'output coordinates do not match the transformed world-space fit')
+    end
+    before_repeat=entities.grep(Sketchup::Group).map(&:persistent_id).sort
+    duplicate_error=nil
+    begin
+      LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(model,records,tolerance_mm:0.10)
+    rescue StandardError=>e
+      duplicate_error=e
+    end
+    assert!(duplicate_error && duplicate_error.message.include?('相同输入已经生成结果组'),
+            'repeated source batch created a duplicate result')
+    assert!(entities.grep(Sketchup::Group).map(&:persistent_id).sort==before_repeat,
+            'duplicate rejection changed result Group inventory')
+    {nested_component_contexts:2,mixed_group_contexts:1,rotation:true,mirror:true,
+     nonuniform_scale:true,one_result_group:true,duplicate_blocked:true,output_edges:output_edges.length}
+  ensure
+    group.erase! if group && group.valid?
+    [first,second,separate_group].each { |entity| entity.erase! if entity && entity.valid? }
+    model.definitions.remove(definition) if definition && definition.valid? && definition.count_used_instances==0
+  end
+
   # Every accepted chain type, including ordinary non-face Edges and
   # protected Face boundaries, must be written into exactly one root Group.
   # No chain-specific or curve-type-specific child Groups are permitted.
@@ -800,6 +936,8 @@ module LTA_R83_HostAcceptance
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
     results[:face_boundary_copy_only] = test_face_boundary_copy_only_conversion(model)
+    results[:keep_separate_shared_vertex_blocked] = test_keep_separate_shared_vertex_blocks_entire_batch(model)
+    results[:nested_component_group_transforms] = test_nested_component_and_group_transforms_one_result_group(model)
     results[:single_group_mixed_conversion] = test_all_converted_chains_share_one_output_group(model)
     results[:four_edge_face_boundary_copy_only] = test_four_edge_face_boundary_rectangle_copy_only_conversion(model)
     results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
