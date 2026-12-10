@@ -516,14 +516,12 @@ module LTA_R83_HostAcceptance
      undo_redo:true, fault_injection_rollback:true}
   ensure
     ENV.delete('LTA_R83_INJECTED_COPY_FAILURE_AFTER_OUTPUT')
-    if group && group.valid?
+    cleanup_entities = [group, face, *Array(source_edges)].select do |entity|
+      entity && entity.valid?
+    end
+    unless cleanup_entities.empty?
       model.start_operation('R83 copy-only host fixture cleanup', true)
-      group.erase!
-      face.erase! if face && face.valid?
-      model.commit_operation
-    elsif face && face.valid?
-      model.start_operation('R83 face host fixture cleanup', true)
-      face.erase!
+      entities.erase_entities(cleanup_entities)
       model.commit_operation
     end
   end

@@ -225,8 +225,10 @@ module LinesToArcs3
       vertices = edges.flat_map { |edge| [edge.start, edge.end] }.uniq
       branches = vertices.select { |vertex| adjacency[vertex].length > 2 }
       rows = branches.map do |vertex|
-        incident = adjacency[vertex].map { |edge| entity_id(edge) }.sort
-        "分支顶点##{entity_id(vertex)} 度数=#{adjacency[vertex].length} 选中边=#{incident.join(',')}"
+        incident = adjacency[vertex].map do |edge|
+          "#{entity_id(edge)}(#{entity_id(edge.start)}-#{entity_id(edge.end)})"
+        end.sort
+        "分支顶点##{entity_id(vertex)} 坐标=#{world_point_mm(vertex.position, transform).map { |v| v.round(6) }.join(',')} 度数=#{adjacency[vertex].length} 关联边=#{incident.join(',')}"
       end
       { vertices: branches, detail: rows.join('；'),
         points: branches.map { |vertex| world_point_mm(vertex.position, transform) } }
@@ -236,7 +238,7 @@ module LinesToArcs3
       affected = edges.select { |edge| edge.respond_to?(:faces) && !edge.faces.empty? }
       details = affected.map do |edge|
         face_ids = edge.faces.map { |face| entity_id(face) }.sort
-        "边##{entity_id(edge)} 关联面=#{face_ids.join(',')}"
+        "边##{entity_id(edge)}(#{entity_id(edge.start)}-#{entity_id(edge.end)}) 关联面=#{face_ids.join(',')}"
       end
       points = affected.flat_map { |edge| [edge.start, edge.end] }.uniq
         .map { |vertex| world_point_mm(vertex.position, transform) }

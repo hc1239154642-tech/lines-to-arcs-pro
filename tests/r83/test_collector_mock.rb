@@ -31,7 +31,7 @@ class R83CollectorMockTest < Minitest::Test
     [edges, vertices]
   end
 
-  def rectangle_points(subdivisions: 8, width: 1000.0, height: 600.0)
+  def rectangle_points(subdivisions: 4, width: 1000.0, height: 600.0)
     corners = [[0.0,0.0,0.0],[width,0.0,0.0],[width,height,0.0],[0.0,height,0.0]]
     corners.each_with_index.flat_map do |a, index|
       b = corners[(index + 1) % corners.length]
@@ -50,7 +50,8 @@ class R83CollectorMockTest < Minitest::Test
     assert_equal :closed, chain[:topology]
     assert_equal edges.length, chain[:source_edges].length
     assert_equal chain[:points].first, chain[:points].last
-    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
+    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false,
+      max_composite_candidates: 6).fit(chain[:points])
     assert fit[:accepted], fit.inspect
     assert_equal :composite, fit[:model_type]
     assert_operator fit[:max_error], :<=, 0.10

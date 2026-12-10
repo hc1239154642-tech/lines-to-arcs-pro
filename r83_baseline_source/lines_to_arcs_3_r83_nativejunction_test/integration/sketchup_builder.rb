@@ -503,9 +503,11 @@ module LinesToArcs3
       seen_sources = {}
       snapshots = records.map do |record|
         edges = record.fetch(:source_edges)
+        source_entities = record.fetch(:entities)
         raise 'copy-only candidate was not marked safe' unless record[:copy_only]
         raise 'unaccepted copy-only candidate' unless record.fetch(:fit)[:accepted]
         raise 'invalid or empty copy-only source Edges' if edges.empty? || !edges.all?(&:valid?)
+        raise 'copy-only source Edge belongs to a different Entities context' unless edges.all? { |edge| edge.parent == source_entities.parent }
         assert_single_chain_connected!(edges)
         reason = SketchUpCollector.curve_protection_reason(edges)
         raise reason.to_s if reason
@@ -537,6 +539,8 @@ module LinesToArcs3
         group.set_attribute('LinesToArcs3 Copy', 'schema', 'lta-r83-copy-only-output-v1')
         group.set_attribute('LinesToArcs3 Copy', 'source_edge_count',
                             records.sum { |record| record[:source_edges].length })
+        group.set_attribute('LinesToArcs3 Copy', 'copy_only_reasons_json',
+          JSON.generate(records.flat_map { |record| Array(record[:copy_only_reasons]) }.uniq))
         created = []
         records.each_with_index do |record, index|
           new_edges = create(group.entities, record.fetch(:fit),
