@@ -526,6 +526,63 @@ module LTA_R83_HostAcceptance
     end
   end
 
+  # A plain four-Edge rectangle is the minimum polygonal closed outline.
+  # Its face boundary must be reconstructed in a detached Group without
+  # mutating the original Face or its four boundary Edges.
+  def test_four_edge_face_boundary_rectangle_copy_only_conversion(model)
+    entities = model.active_entities
+    corners = [
+      Geom::Point3d.new(0, 0, 0),
+      Geom::Point3d.new(1200.mm, 0, 0),
+      Geom::Point3d.new(1200.mm, 800.mm, 0),
+      Geom::Point3d.new(0, 800.mm, 0)
+    ]
+    face = entities.add_face(corners)
+    assert!(face && face.valid?, 'could not create four-Edge rectangle face fixture')
+    source_edges = face.edges.dup
+    assert!(source_edges.length == 4, "rectangle fixture is not four Edges: #{source_edges.length}")
+    before_area = face.area
+    chain = LinesToArcs3::SketchUpCollector.collect_selection(source_edges, model: model)
+      .find { |item| item[:accepted] }
+    assert!(chain && chain[:copy_only] && chain[:copy_only_reasons].include?(:face_boundary_protected),
+            'four-Edge rectangle face boundary was not routed to copy-only')
+    fit = LinesToArcs3::HybridEngine.new(enable_helix: false, enable_spline: false).fit(chain[:points])
+    assert!(fit[:accepted] && fit[:model_type] == :composite,
+            "four-Edge rectangle did not fit as a composite: #{fit.inspect}")
+    assert!(fit[:segments].length == 4 && fit[:segments].all? { |segment| segment[:model_type] == :line },
+            'four-Edge rectangle did not preserve its four straight native segments')
+    vertices = source_edges.flat_map { |edge| [edge.start, edge.end] }.uniq
+    record = chain.merge(fit: fit, copy_only: true, source_vertices: vertices,
+      source_vertex_positions: vertices.map { |vertex| Geom::Point3d.new(vertex.position) })
+    integrity = {chain[:entities] => LinesToArcs3::GeometryIntegrity.snapshot_context(chain[:entities], source_edges)}
+
+    output = LinesToArcs3::SketchUpBuilder.copy_batch_transactionally(
+      model, [record], tolerance_mm: 0.10, expected_integrity: integrity)
+    group = output.fetch(:group)
+    output_edges = output.fetch(:edges)
+    assert!(group.valid? && output_edges.length == 4 && output_edges.all?(&:valid?),
+            'four-Edge rectangle copy Group did not contain four valid output Edges')
+    assert!(face.valid? && source_edges.all?(&:valid?) && (face.area - before_area).abs < 1.0e-9,
+            'four-Edge rectangle conversion changed the original Face or boundary Edges')
+
+    model.undo
+    assert!(!group.valid? && face.valid? && source_edges.all?(&:valid?),
+            'Undo did not remove only the rectangle copy Group')
+    model.redo
+    assert!(group.valid? && face.valid? && source_edges.all?(&:valid?),
+            'Redo did not restore the rectangle copy Group without changing its source Face')
+
+    {four_edge_face_boundary_copy_only:true, original_face_preserved:true,
+     source_edge_count:source_edges.length, output_edge_count:output_edges.length, undo_redo:true}
+  ensure
+    cleanup_entities = [group, face].select { |entity| entity && entity.valid? }
+    unless cleanup_entities.empty?
+      model.start_operation('R83 rectangle copy-only fixture cleanup', true)
+      entities.erase_entities(cleanup_entities)
+      model.commit_operation
+    end
+  end
+
   # Mixed DXF LWPOLYLINE output must pass the same final native-result
   # gate after the Builder has created both a straight Edge and an ArcCurve.
   def test_mixed_analytic_composite_native_output(model)
@@ -646,6 +703,7 @@ module LTA_R83_HostAcceptance
     results[:transaction_fault_injection] = test_transaction_failure_rolls_back_and_success_preserves_attributes(model)
     results[:group_recovery_transaction] = test_group_recovery_transaction(model)
     results[:face_boundary_copy_only] = test_face_boundary_copy_only_conversion(model)
+    results[:four_edge_face_boundary_copy_only] = test_four_edge_face_boundary_rectangle_copy_only_conversion(model)
     results[:mixed_analytic_composite] = test_mixed_analytic_composite_native_output(model)
     results[:nested_shared_component_protection] = test_nested_shared_component_definition_is_protected(model)
     model.start_operation('R83 temporary host acceptance', true)
