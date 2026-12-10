@@ -132,7 +132,9 @@ class R83CollectorMockTest < Minitest::Test
     edges, = closed_loop(points, model)
     face = Sketchup::Face.new
     edges.each { |edge| edge.faces << face }
-    chain = LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    chain = Timeout.timeout(5) do
+      LinesToArcs3::SketchUpCollector.collect_selection(edges, model: model).first
+    end
     assert chain[:accepted], chain.inspect
     assert chain[:copy_only], chain.inspect
     assert_includes chain[:copy_only_reasons], :face_boundary_protected
